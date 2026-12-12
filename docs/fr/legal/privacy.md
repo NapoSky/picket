@@ -130,7 +130,7 @@ restantes, en supprimant les brouillons et états de session personnels, et en r
 
 Les requêtes de Discord ne sont acceptées que si leur signature est valide. Les secrets sont tenus hors du code, des
 journaux et des images. Les données de chaque serveur sont isolées au niveau de la base : une requête faite pour un
-serveur ne peut pas lire les lignes d'un autre. L'instance officielle utilise un stockage hôte chiffré, des sauvegardes chiffrées et des jetons d'accès du dashboard chiffrés. Les historiques privés de maintenance de l'instance sont réservés à l'opérateur autorisé. En cas de violation touchant des données personnelles, le responsable
+serveur ne peut pas lire les lignes d'un autre. L'instance officielle utilise des sauvegardes chiffrées et des jetons d'accès du dashboard chiffrés. Les historiques privés de maintenance de l'instance sont réservés à l'opérateur autorisé. En cas de violation touchant des données personnelles, le responsable
 notifie l'autorité compétente et Discord comme l'exigent la loi et les Conditions développeur de Discord, et informe les
 administrateurs des serveurs concernés.
 

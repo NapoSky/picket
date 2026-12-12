@@ -1,0 +1,18 @@
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+import { resolve } from 'node:path';
+
+const execute=promisify(execFile);
+it.each([
+  'test_sql_mismatch_restores_sources_before_writers',
+  'test_writer_failure_keeps_new_data_and_never_rolls_back_to_stale_sources',
+  'test_other_project_volume_is_rejected_before_stopping_any_service',
+  'test_image_change_is_rejected_before_backup_or_stopping_services',
+  'test_backup_failure_leaves_running_sources_untouched',
+  'test_finalize_prechecks_every_reference_before_removing_any_volume',
+  'test_guard_keeps_image_defaults_explicit_entrypoints_and_custom_commands',
+])('encrypted volume migration: %s',async(name)=>{
+  const result=await execute('python3',[resolve('tests/fixtures/volume-encryption/failure-cases.py'),
+    resolve('deploy/encrypted-volumes.py'),`Failures.${name}`]);
+  expect(result.stderr).toMatch(/\bOK\b/);
+});

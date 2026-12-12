@@ -11,6 +11,8 @@ deploy/secrets
 **/*.dump
 **/*.dump.age
 deploy/.rollout.lock
+deploy/compose.encrypted.yml
+/encrypted-volumes
 draft
 .env
 .env.*

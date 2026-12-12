@@ -35,3 +35,18 @@ updates:
     ignore:
       - dependency-name: node
         update-types: ["version-update:semver-major"]
+  - package-ecosystem: docker
+    directories:
+      - /deploy/backup
+      - /deploy/volume-guard
+      - /tests/fixtures/volume-encryption
+    schedule:
+      interval: weekly
+    groups:
+      docker-tools-minor-and-patch:
+        patterns: ["*"]
+        update-types: [minor, patch]
+    # PostgreSQL major changes require the dedicated migration procedure.
+    ignore:
+      - dependency-name: postgres
+        update-types: ["version-update:semver-major"]

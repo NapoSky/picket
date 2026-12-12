@@ -11,6 +11,8 @@ backups/
 *.dump
 *.dump.age
 deploy/.rollout.lock
+deploy/compose.encrypted.yml
+/encrypted-volumes/
 *.log
 .DS_Store
 .vscode/

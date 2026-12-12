@@ -80,9 +80,69 @@ chmod 644 secrets/backup_recipients
 ```
 
 `backup.sh` et `rollout.sh` transmettent automatiquement l’identité de l’utilisateur de déploiement à Compose lors de
-leur exécution. Aucun UID/GID n’est à renseigner et les scripts ne modifient pas `.env`. Créez le dossier et lancez les
+leur exécution. Aucun UID/GID n’est à renseigner et les scripts préservent le contenu de `.env`. Créez le dossier et lancez les
 scripts avec le même utilisateur. `BACKUP_DIR=../backups` est déjà la valeur par défaut. Les secrets créés par l’init
 sont lisibles dans le conteneur ; le dossier `secrets/` reste protégé sur l’hôte.
+
+### Chiffrement facultatif des volumes Docker PICKET
+
+Le self-hosting utilise par défaut les volumes Docker ordinaires. Le chiffrement résulte uniquement d'une action
+explicite de l'opérateur ; le rollout habituel ne nécessite ni Python, ni cryptsetup, ni nouvelle configuration de
+stockage. Chaque rollout maintient `secrets/` en `700`, sans renouveler les identifiants ni changer les modes des
+fichiers de secrets utilisés par les conteneurs.
+
+Si l'instance choisit le chiffrement, `encrypted-volumes.py` crée un **fichier LUKS ordinaire** réservé aux volumes du
+projet Compose. Il ne chiffre aucun disque physique ni partition, ne déplace pas les données globales de Docker,
+ne redémarre pas son daemon et n'arrête pas les autres projets. Le système de fichiers monté contient les répertoires
+de données des volumes PICKET. La clé privée reste hors de ces volumes, dans `/etc/picket/<projet>/volume.key`,
+réservée à root en `600`. Un service systemd propre au projet déverrouille le stockage automatiquement et reprend
+uniquement les conteneurs PICKET existants au redémarrage. Cette protection des volumes ne signifie pas que tout
+l'hôte ou les logs Docker situés hors des volumes sont chiffrés.
+
+Prérequis facultatifs sur l'hôte Docker Linux : root, Python 3, cryptsetup, e2fsprogs, rsync, systemd et
+`findmnt`/`lsblk`/`losetup` de util-linux. PICKET n'installe aucun paquet automatiquement. Prévoir la place du
+nouveau fichier en conservant les volumes originaux. La taille par défaut est d'au moins 16 Gio, augmentée selon
+l'occupation actuelle ; `init --size-gib <n>` permet de choisir explicitement une capacité supérieure.
+
+Depuis `deploy/` :
+
+```sh
+python3 ./encrypted-volumes.py plan            # inspecter les volumes PICKET concernés
+sudo python3 ./encrypted-volumes.py init      # préparer un fichier neuf ; sources toujours en service
+# Sauvegarder la clé privée des volumes et l'en-tête LUKS indiqués dans un coffre privé distinct.
+sudo python3 ./encrypted-volumes.py migrate   # maintenance : arrêter PICKET, copier, vérifier, basculer
+# Vérifier l'historique réel des Stats, Discord et le monitoring avant de retirer les originaux.
+sudo python3 ./encrypted-volumes.py finalize  # supprimer les sources inutilisées ; imposer les contrôles
+```
+
+La migration préserve tout le contenu des volumes, y compris les Stats exclues des sauvegardes standard. Elle
+contrôle la copie à froid par sommes de contrôle rsync et compare les nombres et empreintes SQL avant de relancer
+les écritures, avec l'image applicative actuellement en service. `migrate` ne supprime pas les volumes originaux.
+Un échec avant la reprise des écritures rétablit la configuration et les services d'origine ; après cette reprise,
+les nouvelles données chiffrées sont conservées au lieu de revenir à une copie périmée. Les anciennes copies de
+récupération se retirent séparément ; Docker refuse un volume encore référencé par un conteneur.
+
+La migration ajoute `COMPOSE_FILE=compose.yml:compose.encrypted.yml` dans `.env`, en préservant son autre contenu,
+son propriétaire et ses permissions. **Préserver `.env`, `secrets/` et le fichier généré `compose.encrypted.yml`
+lors des prochains rsync.** Le rollout inclut aussi cet override pour docker-rollout. Un garde de démarrage statique
+vérifie le fichier témoin et son identité avant la commande d'origine, y compris dans les images sans shell. Docker
+peut recréer une source bind absente en répertoire vide ; son existence ne prouve pas le déverrouillage. Le garde
+bloque ce démarrage à vide en préservant les commandes/utilisateurs initiaux. Il est compilé avec Docker à l'init ;
+Go n'est pas nécessaire sur l'hôte. Une source chiffrée verrouillée ou absente ne doit pas devenir une base vide de
+remplacement. `secrets/require_encrypted_volumes` active le contrôle
+strict pour cette instance ; les autres installations self-hosted ne reçoivent pas cette obligation.
+
+```sh
+sudo python3 ./encrypted-volumes.py status
+sudo python3 ./encrypted-volumes.py unlock    # réutiliser le stockage existant ; jamais formater
+sudo python3 ./encrypted-volumes.py resume    # déverrouiller et démarrer les conteneurs PICKET existants
+python3 ./security-check.py --require        # contrôler uniquement les volumes PICKET
+```
+
+Le contrôle couvre les volumes configurés et existants du projet, leurs sources bind et les copies conservées. Il
+reconnaît eCryptfs actif sans passthrough en clair et les chemins de stockage protégés par crypt ; un schéma inconnu
+n'est pas déclaré sûr. Il ne formate, ne déplace et ne supprime aucune donnée. Garder la clé des volumes et la copie
+de l'en-tête séparées du fichier chiffré ; elles sont distinctes de l'identité age des sauvegardes.
 
 ## 4. Premier démarrage
 

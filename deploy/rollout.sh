@@ -2,7 +2,7 @@
 # Zero-downtime update. Requires the docker-rollout plugin
 # (https://github.com/wowu/docker-rollout), with `.env` and `secrets/` in place. Traefik is part of the stack.
 #
-# Order: verified encrypted backup -> compatible migrations -> rolling replica update
+# Order: PICKET volume checks (opt-in) -> verified backup -> compatible migrations -> rolling replica update
 # -> command registration (only if the command definitions changed).
 set -eu
 umask 077
@@ -23,6 +23,26 @@ if ! flock -n 9; then
   exit 1
 fi
 
+# Keep self-hosted defaults: only the instance that explicitly enables volume
+# encryption enforcement needs Python and the Linux storage inspection tools.
+# No disk, partition, Docker data-root or host logging configuration is changed.
+if [ ! -d secrets ] || [ -L secrets ]; then
+  echo 'expected a real secrets directory; run init-secrets.sh first' >&2
+  exit 1
+fi
+chmod 700 secrets
+if [ -f secrets/encrypted_volumes_active ]; then
+  if [ ! -f compose.encrypted.yml ]; then
+    echo 'encrypted volume configuration is missing; existing services left running' >&2
+    exit 1
+  fi
+  COMPOSE_FILE=compose.yml:compose.encrypted.yml
+  export COMPOSE_FILE
+fi
+if [ -e secrets/require_encrypted_volumes ]; then
+  python3 ./security-check.py --require
+fi
+
 docker compose pull picket picket-stats
 docker compose build backup
 # Application releases may start missing infrastructure, but must never recreate
@@ -38,8 +58,15 @@ export BACKUP_SOURCE_IMAGE
 ./backup.sh pre-migration
 unset BACKUP_SOURCE_IMAGE
 docker compose run --rm --no-deps migrate
-docker rollout -f compose.yml picket
-docker rollout -f compose.yml picket-stats
+rollout_service() {
+  if [ -f secrets/encrypted_volumes_active ]; then
+    docker rollout -f compose.yml -f compose.encrypted.yml "$1"
+  else
+    docker rollout -f compose.yml "$1"
+  fi
+}
+rollout_service picket
+rollout_service picket-stats
 docker compose up -d --no-deps backup
 # Mounted configuration files do not change Compose's service hash. Reload the
 # running monitoring services so copied dashboards, alerts and collectors take effect.

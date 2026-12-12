@@ -125,7 +125,7 @@ remain, deleting personal drafts and session state, and removing or anonymising 
 
 Requests from Discord are accepted only if their signature is valid. Secrets are kept out of the code, the logs and the
 images. Each server's data is isolated at the database level: a query made for one server cannot read another server's
-rows. The official instance uses encrypted host storage, encrypted backups and encrypted dashboard access tokens. Private instance-maintenance records are restricted to the authorized operator. If a breach affecting personal data occurs, the controller notifies the competent authority and Discord as the law
+rows. The official instance uses encrypted backups and encrypted dashboard access tokens. Private instance-maintenance records are restricted to the authorized operator. If a breach affecting personal data occurs, the controller notifies the competent authority and Discord as the law
 and Discord's Developer Terms require, and informs the affected server administrators.
 
 ## Changes

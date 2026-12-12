@@ -23,7 +23,14 @@ describe('deployment backups', () => {
     backups = join(directory, 'backups');
     bin = join(directory, 'bin');
     await Promise.all([mkdir(deploy), mkdir(backups), mkdir(bin)]);
+    await mkdir(join(deploy, 'secrets'));
+    await writeFile(join(deploy, 'secrets', 'require_encrypted_volumes'), '');
     for (const name of ['rollout.sh', 'backup.sh']) await cp(join(source, name), join(deploy, name));
+    // Disk encryption has its own process-boundary tests. Keep these backup
+    // failure-injection tests focused on the subsequent encrypted dump chain.
+    await writeFile(join(deploy, 'security-check.py'), [
+      'import os', 'with open(os.environ["TEST_CALLS"],"a") as log: log.write("security-preflight\\n")', '',
+    ].join('\n'));
     await cp(join(source, 'backup'), join(deploy, 'backup'), { recursive: true });
     await writeFile(join(deploy, 'password'), 'unused-test-password');
     await writeFile(join(deploy, 'recipients'), 'age1publicrecipient\n');
@@ -53,6 +60,7 @@ describe('deployment backups', () => {
     const dump = recorded.findIndex((call) => call.includes('pg_dump'));
     const migration = recorded.findIndex((call) => call.endsWith('run --rm --no-deps migrate'));
     const rollout = recorded.findIndex((call) => call.startsWith('rollout '));
+    expect(recorded[0]).toBe('security-preflight');
     expect(dump).toBeGreaterThanOrEqual(0);
     expect(dump).toBeLessThan(migration);
     expect(migration).toBeLessThan(rollout);
@@ -85,6 +93,16 @@ describe('deployment backups', () => {
     for (const call of recorded.filter(call => call.startsWith('compose run ') || call.startsWith('compose up '))) {
       expect(call).toMatch(/--no-deps|--no-recreate/);
     }
+  });
+
+  it('keeps the encrypted volume override for both rolling services without recreating PostgreSQL', async () => {
+    await writeFile(join(deploy,'secrets','encrypted_volumes_active'),'');
+    await writeFile(join(deploy,'compose.encrypted.yml'),'{}');
+    await run('rollout.sh','image');
+    const recorded=await calls();
+    expect(recorded).toContain('rollout -f compose.yml -f compose.encrypted.yml picket');
+    expect(recorded).toContain('rollout -f compose.yml -f compose.encrypted.yml picket-stats');
+    expect(recorded).toContain('compose up -d --wait --no-recreate postgres traefik');
   });
 
   it.each([

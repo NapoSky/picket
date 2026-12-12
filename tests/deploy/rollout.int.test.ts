@@ -41,6 +41,11 @@ it('keeps the PostgreSQL container, start time and data through a rollout despit
     await mkdir(bin);
     await writeFile(join(directory, 'compose.yml'), JSON.stringify(config));
     for (const script of ['rollout.sh', 'backup.sh']) await cp(resolve('deploy', script), join(directory, script));
+    // Host encryption is verified separately with fault-injection tests; CI's
+    // disposable Docker storage does not assert production disk encryption.
+    await writeFile(join(directory, 'security-check.py'), 'print("test host security preflight")\n');
+    await mkdir(join(directory, 'secrets'));
+    await writeFile(join(directory, 'secrets', 'require_encrypted_volumes'), '');
     await compose('up', '-d', '--wait', 'postgres');
     const id = (await compose('ps', '-q', 'postgres')).stdout.trim();
     const started = (await execute(dockerPath, ['inspect', '--format', '{{.State.StartedAt}}', id])).stdout;
