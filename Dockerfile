@@ -35,8 +35,10 @@ ARG PICKET_VERSION=unknown
 ENV NODE_ENV=production PICKET_VERSION=${PICKET_VERSION}
 LABEL org.opencontainers.image.revision=${PICKET_VERSION}
 WORKDIR /app
+# Apply Alpine security fixes published since the Node image was built.
 # npm is not used at runtime and bundles its own vulnerable dependencies.
-RUN rm -rf /usr/local/lib/node_modules/npm /usr/local/bin/npm /usr/local/bin/npx
+RUN apk upgrade --no-cache \
+ && rm -rf /usr/local/lib/node_modules/npm /usr/local/bin/npm /usr/local/bin/npx
 COPY --from=production-dependencies --chown=node:node /app ./
 RUN mkdir -p /app/data/voice-buffer && chown -R node:node /app/data && chmod 700 /app/data/voice-buffer
 USER node

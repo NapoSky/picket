@@ -68,9 +68,9 @@ describe('deployment backups', () => {
     expect(await readFile(join(snapshot, 'manifest.txt'), 'utf8')).toContain('reason=pre-migration');
   });
 
-  it('backs up the running source before migration without starting updated Compose dependencies', async () => {
-    await run('backup.sh', 'pre-migration');
-    expect(await calls()).toContain('compose run --rm -T --no-deps backup pre-migration');
+  it.each(['daily', 'pre-migration', 'prune'])('runs %s without recreating or starting database dependencies', async (reason) => {
+    await run('backup.sh', reason);
+    expect(await calls()).toContain(`compose run --rm -T --no-deps backup ${reason}`);
     expect((await calls()).some(call => call.startsWith('compose up '))).toBe(false);
   });
 
@@ -84,7 +84,7 @@ describe('deployment backups', () => {
     expect(identities.length).toBeGreaterThan(0);
     expect(new Set(identities)).toEqual(new Set([`${process.getuid!()}:${process.getgid!()}`]));
     expect(await readFile(join(deploy, '.env'), 'utf8')).toBe(dotenv);
-    if (arg === 'start') expect(await calls()).toEqual(['compose up -d backup']);
+    if (arg === 'start') expect(await calls()).toEqual(['compose up -d --no-deps backup']);
   });
 
   it.each(['FAIL_DUMP', 'FAIL_ENCRYPT'])('aborts before migration when %s fails, and removes partial archives', async (failure) => {
@@ -110,7 +110,7 @@ describe('deployment backups', () => {
     const manifest = await readFile(join(backups, snapshot, 'manifest.txt'), 'utf8');
     expect(manifest).toContain(`image=${env.TEST_RUNNING_IMAGE}`);
     expect(manifest).not.toContain(target);
-    expect(await calls()).toContain('compose up -d backup');
+    expect(await calls()).toContain('compose up -d --no-deps backup');
   });
 
   it('keeps the first unresolved backup failure across retries and clears it only after success', async () => {

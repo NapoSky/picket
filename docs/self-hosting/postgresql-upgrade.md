@@ -2,25 +2,71 @@
 
 This is a maintenance operation for an existing installation. Changing the image tag does not migrate a PostgreSQL data directory. New installations can use PostgreSQL 19 directly.
 
-The server, recovery stack and backup tools must use compatible versions. PICKET now builds its backup tools from PostgreSQL 19; their `pg_dump` can also read a PostgreSQL 18 source. Integration tests exercise encrypted restores from both 18 and 19 into 19, including ownership, grants, forced RLS, purge functions and concurrent writes.
+The server, recovery stack and backup tools must use compatible versions. PICKET now builds its backup tools from PostgreSQL 19. Integration tests cover encrypted restores and a full 18-to-19 transfer, including statistics, ownership, forced RLS and rollback after an interrupted export.
+
+**Do not use a standard backup as the source of a planned migration: it excludes Stats history.** A planned migration uses the direct transfer below to preserve history and its expiry dates. [Disaster recovery](./disaster_recovery) addresses a different need.
 
 ## Prepare before maintenance
 
 1. Retain the current deployment files, application image digest and PostgreSQL 18 volume. Identify the actual volume with `docker inspect` before changing anything. If using a custom Compose project, set `COMPOSE_PROJECT_NAME` to that project name or explicitly set `POSTGRES_DATA_VOLUME` to its existing volume.
 2. Pause automatic deployments for the maintenance window. Preserve a copy of the old deployment directory before rsync. Check free disk space for the retained volume, a fresh volume and the encrypted archive.
-3. Keep the private `age` identity outside permanent services. Verify an existing backup with `./restore.sh verify <snapshot-directory> <private-identity>`.
+3. Keep the private `age` identity outside permanent services. Verify an existing backup with `./restore.sh verify <snapshot-directory> <private-identity>` as a disaster-recovery fallback; this does not verify Stats preservation.
 
 ## Migrate during maintenance
 
 1. Copy the updated `deploy/` files with rsync while preserving `.env` and `secrets/`. Do not change `POSTGRES_DATA_VOLUME` or run `rollout.sh` yet. Build the new tools with `docker compose build backup`.
-2. Stop `picket`, `picket-stats` and `backup`. Confirm that there are no other application writers. Leave PostgreSQL 18 running, then run `./backup.sh pre-migration`. This uses `--no-deps`: the version 19 tools back up the running version 18 database without recreating PostgreSQL from the new Compose file. Retain the archive and manifest and verify the checksum. Never remove the old volume.
-3. Stop the PostgreSQL 18 service. Then set `POSTGRES_DATA_VOLUME=picket_pgdata19` in `deploy/.env`, choosing a new, unused volume name. Keep the old volume name and files in the recovery record. The setting must remain after maintenance.
-4. Build the new backup image with `docker compose build backup`. Run `./restore.sh verify <final-snapshot-directory> <private-identity>` with the updated files: this tests the final archive against an isolated PostgreSQL 19 database.
-5. Run `./restore.sh restore <final-snapshot-directory> <private-identity>`. This initializes the new PostgreSQL 19 volume and restores into an empty database. The helper verifies ownership, purge functions and tenant isolation and refuses a non-empty target.
-6. Reapply the monitoring role with `docker compose exec -T postgres sh /opt/picket/monitoring-role.sh`. Check the expected server data, settings and row counts. Confirm the application role is neither superuser nor `BYPASSRLS`.
-7. Resume with `./rollout.sh <compatible-application-digest>`. Check readiness, the dashboard, Discord features, monitoring targets and a new encrypted backup before re-enabling automatic deployments.
+2. Identify and record the actual current volume:
 
-Standard backups intentionally exclude voice statistics and dashboard sessions. Those histories start fresh after this restore, as described in the privacy policy. Perform the migration with that behavior understood; never introduce a separate unencrypted full dump to bypass the retention policy.
+   ```sh
+   OLD_PG_VOLUME="$(docker inspect "$(docker compose ps -q postgres)" --format '{{range .Mounts}}{{if eq .Destination "/var/lib/postgresql"}}{{.Name}}{{end}}{{end}}')"
+   test -n "$OLD_PG_VOLUME"
+   ```
+
+3. Stop writers, take the fallback backup, then stop PostgreSQL 18:
+
+   ```sh
+   docker compose stop picket picket-stats backup
+   ./backup.sh pre-migration
+   docker compose stop postgres
+   ```
+
+4. Copy the stopped volume into a **fresh** transfer volume. Do not reuse an existing name. These commands preserve the original and start only its copy, without a network or published port:
+
+   ```sh
+   docker volume create picket_pgdata18_transfer
+   docker run --rm --network none --read-only \
+     --mount "type=volume,src=$OLD_PG_VOLUME,dst=/source,readonly" \
+     --mount type=volume,src=picket_pgdata18_transfer,dst=/copy \
+     --entrypoint sh postgres:19-alpine \
+     -c 'test -f /source/18/docker/PG_VERSION && test -z "$(ls -A /copy)" && cp -a /source/. /copy/'
+   docker run -d --name picket-pg18-transfer --network none \
+     -e PGDATA=/var/lib/postgresql/18/docker \
+     --mount type=volume,src=picket_pgdata18_transfer,dst=/var/lib/postgresql \
+     postgres:18-alpine
+   docker exec picket-pg18-transfer pg_isready -U postgres -d picket
+   ```
+
+   Wait until `pg_isready` succeeds before proceeding. Stop if copying fails; never start the container against a partial copy.
+
+5. Set `POSTGRES_DATA_VOLUME=picket_pgdata19` in `deploy/.env`, also choosing a **fresh** volume. Keep this setting after maintenance, then transfer the full database:
+
+   ```sh
+   docker compose up -d --wait postgres
+   ./transfer-database.sh picket-pg18-transfer "$(docker compose ps -q postgres)"
+   ```
+
+   The helper refuses a non-empty target and active application connections. It streams the dump directly between containers without an archive file, compares counts of segments, events, users, channels and guilds, and rebuilds the dashboard. The transfer and verification share one transaction: an error rolls everything back. History timestamps remain unchanged and retention periods do not restart.
+
+6. After `Full database transfer committed`, reapply the monitoring role and restart the existing application containers:
+
+   ```sh
+   docker compose exec -T postgres sh /opt/picket/monitoring-role.sh
+   docker compose start picket picket-stats backup
+   ```
+
+7. Check PostgreSQL 19, row counts, **actual history in Stats**, Discord features, monitoring targets and a fresh encrypted backup. Re-enable automatic deployments only after these checks. Temporarily retain rollback volumes; remove the transfer container and copies after validation according to retention rules.
+
+Standard backups still exclude Stats history and dashboard sessions. They support disaster recovery rather than transferring data from an available database during a planned migration.
 
 ## Rollback
 

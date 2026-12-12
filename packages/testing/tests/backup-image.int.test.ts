@@ -1,4 +1,8 @@
-import { resolve } from 'node:path';
+import { resolve, join } from 'node:path';
+import { execFile } from 'node:child_process';
+import { mkdtemp, writeFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { promisify } from 'node:util';
 import { randomBytes } from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
@@ -161,6 +165,45 @@ describe.each(['postgres:18-alpine', composeImages().postgres!])('encrypted back
       await target.drop();
     }
   }, 20_000);
+
+  if (sourceImage === 'postgres:18-alpine') it('transfers all statistics during a planned upgrade, refuses a non-empty target and rolls back an interrupted dump', async () => {
+    const target = await createTestDatabase({ migrate: false });
+    const incomplete = await createTestDatabase({ migrate: false });
+    const directory = await mkdtemp(join(tmpdir(), 'picket-transfer-test-'));
+    const execute = promisify(execFile);
+    const command = [resolve('deploy/transfer-database.sh'), postgres.getId(), restoredPostgres.getId(),
+      new URL(source.adminUrl.reveal()).pathname.slice(1), new URL(target.adminUrl.reveal()).pathname.slice(1)];
+    try {
+      await queryAsAdmin(source, `INSERT INTO stats_voice_segments
+        (id,guild_id,user_id,channel_id,shard_id,started_at,ended_at,confirmed_through,quality)
+        VALUES ('upgrade-history','700000000000000001','800000000000000001','900000000000000001',0,
+          now()-interval '2 hours',now()-interval '1 hour',now()-interval '1 hour','observed');
+        INSERT INTO stats_voice_events VALUES ('upgrade-event','700000000000000001','800000000000000001','900000000000000001',NULL,now()-interval '2 hours','join','observed');
+        INSERT INTO stats_users VALUES ('700000000000000001','800000000000000001','Participant',now()-interval '1 hour');
+        INSERT INTO stats_channels VALUES ('700000000000000001','900000000000000001','Vocal',now()-interval '1 hour')`);
+      const transferred = await execute('bash', command);
+      expect(transferred.stdout).toContain('Full database transfer committed: segments=1 events=1 users=1 channels=1 guilds=2');
+      for (const table of ['stats_voice_segments', 'stats_voice_events', 'stats_users', 'stats_channels']) {
+        expect(await queryAsAdmin(target, `SELECT * FROM ${table}`)).toEqual(await queryAsAdmin(source, `SELECT * FROM ${table}`));
+      }
+      expect(await queryAsAdmin(target, 'SELECT dirty FROM picket_stats_admin_status()')).toEqual([{ dirty: false }]);
+      expect(await queryAsAdmin(target, "SELECT pg_get_userbyid(relowner) AS owner,relrowsecurity,relforcerowsecurity FROM pg_class WHERE relname='guild_settings'"))
+        .toEqual([{ owner: MIGRATOR_ROLE, relrowsecurity: true, relforcerowsecurity: true }]);
+      await expect(execute('bash', command)).rejects.toThrow(/target database is not empty/);
+
+      // Real PostgreSQL consumes a valid but incomplete SQL stream; an export failure
+      // must leave no tables behind instead of committing on EOF.
+      const dockerPath = (await execute('which', ['docker'])).stdout.trim();
+      await writeFile(join(directory, 'docker'), [
+        '#!/bin/sh', 'if [ "$1" = exec ] && [ "$3" = pg_dump ]; then',
+        '  printf "CREATE TABLE partial_transfer(id int);\\nINSERT INTO partial_transfer VALUES(1);\\n"',
+        '  exit 1', 'fi', `exec '${dockerPath.replace(/'/g, "'\\''")}' "$@"`, '',
+      ].join('\n'), { mode: 0o755 });
+      const interrupted = [...command.slice(0, -1), new URL(incomplete.adminUrl.reveal()).pathname.slice(1)];
+      await expect(execute('bash', interrupted, { env: { ...process.env, PATH: directory + ':' + process.env.PATH } })).rejects.toThrow();
+      expect(await queryAsAdmin(incomplete, "SELECT to_regclass('public.partial_transfer') AS table_name")).toEqual([{ table_name: null }]);
+    } finally { await rm(directory, { recursive: true, force: true }); await target.drop(); await incomplete.drop(); }
+  }, 30_000);
 
   it('rejects an application-role dump instead of silently omitting servers protected by RLS', async () => {
     const dump = await backup.exec(['env', 'PGPASSWORD=picket_app_test', 'pg_dump', '--username=picket_app', '--table=guild_settings']);

@@ -37,7 +37,7 @@ unset BACKUP_SOURCE_IMAGE
 docker compose run --rm migrate
 docker rollout -f compose.yml picket
 docker rollout -f compose.yml picket-stats
-docker compose up -d backup
+docker compose up -d --no-deps backup
 # Mounted configuration files do not change Compose's service hash. Reload the
 # running monitoring services so copied dashboards, alerts and collectors take effect.
 monitoring_services=""
