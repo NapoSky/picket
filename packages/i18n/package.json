@@ -13,9 +13,9 @@
   },
   "files": ["dist", "locales"],
   "dependencies": {
-    "i18next": "^27.2.10"
+    "i18next": "^27.2.11"
   },
   "devDependencies": {
-    "discord-api-types": "^0.38.60"
+    "discord-api-types": "^0.38.62"
   }
 }
