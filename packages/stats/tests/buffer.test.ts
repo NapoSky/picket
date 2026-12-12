@@ -80,6 +80,25 @@ describe('durable voice disk buffer', () => {
     await buffer.append(event);
     expect((await buffer.status()).count).toBe(1);
   });
+  it('exposes erasure and exclusion changes to other processes without keeping personal identity in the marker', async () => {
+    let instant=new Date('2026-12-12T10:00:00Z');
+    const writer=new DiskVoiceBuffer(directory,128*1024*1024,()=>instant);
+    const reader=new DiskVoiceBuffer(directory);
+    expect(await reader.privacyState(event.guildId,event.userId)).toEqual({excluded:false,erasedAt:0});
+    await writer.setExcluded(event.guildId,event.userId,true);
+    await writer.erase(event.guildId,event.userId);
+    expect(await reader.privacyState(event.guildId,event.userId)).toEqual({excluded:true,erasedAt:instant.getTime()});
+    instant=new Date(instant.getTime()+1);
+    await writer.setExcluded(event.guildId,event.userId,false);
+    expect(await reader.privacyState(event.guildId,event.userId)).toEqual({excluded:false,erasedAt:instant.getTime()-1});
+  });
+  it('fails closed instead of reusing identity when an erasure marker is corrupt',async()=>{
+    const buffer=new DiskVoiceBuffer(directory);
+    await buffer.erase(event.guildId,event.userId);
+    const marker=(await readdir(directory)).find(name=>name.startsWith('erased-'))!;
+    await writeFile(join(directory,marker),'not-a-timestamp');
+    await expect(buffer.privacyState(event.guildId,event.userId)).rejects.toThrow('Invalid voice privacy marker');
+  });
   it('recovers fully written pending records and repairs a corrupt quota counter', async () => {
     await writeFile(join(directory, '.pending-test'), JSON.stringify(event));
     await writeFile(join(directory, '.usage'), 'NaN');

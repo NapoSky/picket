@@ -177,6 +177,35 @@ propres déclencheurs. Une panne peut retarder le nettoyage physique ; les lectu
 
 </details>
 
+## Demandes personnelles hors Stats
+
+Les actions de confidentialité du dashboard authentifié traitent l'historique vocal, les données en attente et les
+instantanés dérivés. Pour une demande couvrant d'autres données personnelles, l'opérateur doit aussi :
+
+1. Vérifier le compte Discord demandeur par un canal authentifié. Ne jamais demander de token ou mot de passe Discord,
+   ni de données personnelles dans un ticket GitHub public. Conserver seulement la référence de demande et le statut
+   de traitement nécessaires au suivi.
+2. Rechercher ses identifiants dans les journaux d'audit/application, les propriétaires et historiques de timers, les
+   brouillons vocaux privés et les sessions du dashboard. Vérifier `operator_sessions.scope` et
+   `operator_departures.snapshot`, et pas uniquement les colonnes simples : ces JSON privés peuvent contenir l'identité
+   et le nom de l'opérateur.
+3. Révoquer sessions et brouillons personnels, puis supprimer ou anonymiser les champs personnels selon le cas.
+   Réconcilier une opération de maintenance déjà autorisée avant de retirer des champs encore nécessaires à son
+   exécution. Ne conserver que l'historique opérationnel non identifiant nécessaire et expliquer au demandeur toute
+   conservation justifiée. Ne pas exporter les données d'un autre membre.
+4. Prendre en compte les anciennes sauvegardes chiffrées et copies temporaires de migration. Avant réouverture d'une
+   restauration, réappliquer les demandes d'effacement postérieures au snapshot et retirer les sessions expirées.
+   Retirer les copies de migration lorsque le retour arrière n'est plus nécessaire ; leur chiffrement ne remplace pas
+   la gestion de rétention.
+
+Les messages restent sur Discord ; un effacement de base ne les supprime pas automatiquement. Le demandeur ou
+l'administrateur du serveur utilise les contrôles Discord correspondants pour ce contenu.
+
+Les segments statistiques fermés conservent leurs dates et faits d'activité, mais plus leurs anciens tableaux de rôles.
+Le collecteur retire les identités nommées du cache dès qu'il constate désactivation, opt-out ou effacement, puis
+réhydrate les seules personnes concernées lors d'une réactivation. Les changements de rôle Gateway continuent de
+contrôler l'éligibilité pendant qu'un membre reste en vocal.
+
 ## Sauvegardes et copies hors de l’instance
 
 La sauvegarde standard chiffre directement le dump PostgreSQL avec age. Elle conserve la configuration Stats et les

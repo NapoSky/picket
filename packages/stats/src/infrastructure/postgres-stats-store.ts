@@ -223,7 +223,8 @@ export class PostgresStatsStore {
     await withTenant(this.db, GuildId.assert(guildId), async trx => {
       await fence(trx, lease);
       await sql`UPDATE stats_users SET name=${name}
-        WHERE guild_id=${guildId} AND user_id=${userId} AND name IS DISTINCT FROM ${name}`.execute(trx);
+        WHERE guild_id=${guildId} AND user_id=${userId} AND name IS DISTINCT FROM ${name}
+          AND NOT EXISTS (SELECT 1 FROM stats_privacy p WHERE p.guild_id=${guildId} AND p.user_id=${userId} AND p.opted_out)`.execute(trx);
     });
   }
 
@@ -235,6 +236,8 @@ export class PostgresStatsStore {
       const rows = (await sql<{ id: string }>`SELECT ${id} AS id FROM ${sql.table(table)}
         WHERE guild_id=${guildId} AND ${id}>${after}
           AND last_seen_at>${new Date(this.now().getTime() - STATS_RETENTION_MS)}
+          ${kind === 'member' ? sql`AND NOT EXISTS (SELECT 1 FROM stats_privacy p
+            WHERE p.guild_id=${guildId} AND p.user_id=stats_users.user_id AND p.opted_out)` : sql``}
         ORDER BY ${id} LIMIT ${limit}`.execute(trx)).rows;
       return rows.map(row => row.id);
     });

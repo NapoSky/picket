@@ -173,6 +173,31 @@ An outage may delay physical cleanup; Stats reads continue to enforce the 60-day
 
 </details>
 
+## Personal requests outside Stats
+
+Use the authenticated dashboard privacy actions for voice history, pending records and derived snapshots. For a request
+covering other personal data, the operator must also:
+
+1. Verify the requesting Discord account through an authenticated channel. Never ask for a Discord token or password,
+   and never request personal data in a public GitHub issue. Keep only the request reference and handling status needed
+   for follow-up.
+2. Locate that user's identifiers in guild audit/application logs, timer ownership/history, private voice drafts and
+   dashboard sessions. Inspect `operator_sessions.scope` and `operator_departures.snapshot`, not just scalar columns;
+   those private JSON records can contain the operator's identity and name.
+3. Revoke personal sessions and drafts, and delete or anonymize personal fields as appropriate. Reconcile any already
+   authorized pending maintenance operation before removing fields it needs. Preserve only necessary non-identifying
+   operational history and explain any justified retention to the requester. Do not export another member's records.
+4. Account for older encrypted backups and temporary migration copies. Before any restore is reopened, reapply deletion
+   requests received since its snapshot and remove expired sessions. Retire migration copies when rollback is no longer
+   needed; their encryption does not replace retention management.
+
+Discord messages remain on Discord; database erasure does not itself delete them. The requester or server administrator
+must use the relevant Discord controls for that content.
+
+Closed statistical segments retain their times and activity facts, but not their former role arrays. The collector
+discards named cached state when it observes deactivation, opt-out or erasure, and uses fresh targeted data for later
+activation. Gateway role changes continue to control eligibility while a member stays in voice.
+
 ## Backups and copies outside the instance
 
 Standard backups encrypt the PostgreSQL dump directly with age. They retain Stats configuration and privacy

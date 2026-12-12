@@ -16,6 +16,8 @@ export interface DurableVoiceBuffer {
   eraseGuild?(guildId: string, userIds?: readonly string[]): Promise<void>;
   exportGuild?(guildId: string, maxBytes: number): Promise<readonly VoiceObservation[] | null>;
   isExcluded?(guildId: string, userId: string): Promise<boolean>;
+  /** Shared privacy markers let other collector processes discard cached identity after erasure. */
+  privacyState?(guildId: string, userId: string): Promise<{ readonly excluded: boolean; readonly erasedAt: number }>;
   setExcluded?(guildId: string, userId: string, excluded: boolean): Promise<void>;
   personalGuildIds?(userId: string): Promise<readonly string[]>;
   status(): Promise<{ readonly bytes: number; readonly count: number; readonly oldest: string | null }>;

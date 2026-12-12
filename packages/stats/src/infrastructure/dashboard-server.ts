@@ -11,6 +11,7 @@ import { activityFilename, calendarLimits, resolveStatsPeriod } from '../domain/
 import type { DurableVoiceBuffer } from '../application/store';
 import { DashboardDiscordError, type DashboardIdentityProvider } from './dashboard-discord';
 import { PostgresStatsStore } from './postgres-stats-store';
+import { RequestRateLimit, DashboardRequestLimitError } from './request-rate-limit';
 
 const hash = (value: string) => createHash('sha256').update(value).digest('hex');
 const secret = () => randomBytes(32).toString('hex');
@@ -61,7 +62,20 @@ export function createDashboardServer(options: DashboardOptions) {
   const key = createHash('sha256').update(`picket-dashboard:${options.encryptionSecret}`).digest();
   const permissions = new PostgresPermissionRepository(options.db);
   const staticDirectory = options.staticDirectory ?? join(__dirname, '..', '..', 'static');
-  const attempts = new Map<string, { count: number; expires: number }>();
+  // A coarse IP cap accommodates shared networks. Strict quotas use unauthenticated
+  // IPs or verified account IDs, never a client-chosen session/OAuth cookie.
+  const ipAttempts = new RequestRateLimit(900);
+  const unauthenticatedAttempts = new RequestRateLimit(90);
+  const accountAttempts = new RequestRateLimit(90);
+  const sessions = new WeakMap<FastifyRequest, Session>();
+  function limited(limiter: RequestRateLimit, identity: string) {
+    const retry = limiter.consume(hash(identity), now().getTime());
+    if (retry !== null) throw new DashboardRequestLimitError(retry);
+  }
+  function unauthenticated(request: FastifyRequest): never {
+    limited(unauthenticatedAttempts, `session:${request.ip}`);
+    throw Object.assign(new Error('unauthenticated'), { statusCode: 401 });
+  }
   function cookie(name: string, value: string, maxAge: number) {
     return `${name}=${value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${secure ? '; Secure' : ''}`;
   }
@@ -87,9 +101,11 @@ export function createDashboardServer(options: DashboardOptions) {
     return Buffer.concat([decipher.update(bytes.subarray(28)), decipher.final()]).toString('utf8');
   }
   async function session(request: FastifyRequest): Promise<Session> {
+    const cached = sessions.get(request);
+    if (cached) return cached;
     const token = readCookie(request, cookieName);
     if (!token || !/^[a-f0-9]{64}$/.test(token))
-      throw Object.assign(new Error('unauthenticated'), { statusCode: 401 });
+      return unauthenticated(request);
     const row = (
       await sql<
         Omit<Session, 'token'>
@@ -97,13 +113,18 @@ export function createDashboardServer(options: DashboardOptions) {
         options.db,
       )
     ).rows[0];
-    if (!row) throw Object.assign(new Error('unauthenticated'), { statusCode: 401 });
+    if (!row) return unauthenticated(request);
+    let decrypted: string;
     try {
-      return { ...row, token: decrypt(row.encrypted_token, row.token_hash) };
+      decrypted = decrypt(row.encrypted_token, row.token_hash);
     } catch {
       await sql`DELETE FROM stats_web_sessions WHERE token_hash=${row.token_hash}`.execute(options.db);
-      throw Object.assign(new Error('unauthenticated'), { statusCode: 401 });
+      return unauthenticated(request);
     }
+    limited(accountAttempts, row.user_id);
+    const current = { ...row, token: decrypted };
+    sessions.set(request, current);
+    return current;
   }
   function csrf(request: FastifyRequest, current: Session): void {
     const token = request.headers['x-picket-csrf'];
@@ -184,18 +205,12 @@ export function createDashboardServer(options: DashboardOptions) {
     if (request.url.startsWith('/api/') || request.url.startsWith('/auth/'))
       reply.header('Cache-Control', 'no-store');
     if (!request.url.startsWith('/api/') && !request.url.startsWith('/auth/')) return;
-    const identity = hash(readCookie(request, cookieName) ?? readCookie(request, stateCookie) ?? request.ip);
-    const old = attempts.get(identity);
-    const window =
-      old && old.expires > now().getTime() ? old : { count: 0, expires: now().getTime() + 60_000 };
-    window.count++;
-    attempts.set(identity, window);
-    if (attempts.size > 10_000)
-      for (const [id, row] of attempts) if (row.expires <= now().getTime()) attempts.delete(id);
-    if (attempts.size > 20_000 || window.count > 90)
-      return reply.code(429).header('Retry-After', '60').send({ error: 'rate_limited' });
+    limited(ipAttempts, request.ip);
+    if (request.url.startsWith('/auth/')) limited(unauthenticatedAttempts, `auth:${request.ip}`);
   });
   app.setErrorHandler((error, request, reply) => {
+    if (error instanceof DashboardRequestLimitError)
+      return reply.code(429).header('Retry-After', String(error.retryAfterSeconds)).send({ error: 'rate_limited' });
     const failure = error as { statusCode?: number; message?: string };
     if (failure.message === 'stats_snapshot_pending')
       return reply.code(503).header('Retry-After','60').send({ error:'stats_snapshot_pending' });

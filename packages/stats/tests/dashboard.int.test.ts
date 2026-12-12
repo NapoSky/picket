@@ -141,6 +141,28 @@ describe('dashboard OAuth, scopes, revocations and erasure', () => {
         ...extra,
       },
     });
+  it('does not let invalid-cookie rotation reset the IP quota or consume a valid account quota on the same network',async()=>{
+    for(let n=0;n<90;n++)expect((await app.inject({url:'/api/session',headers:{cookie:`__Host-picket_session=${n.toString(16).padStart(64,'f')}`}})).statusCode).toBe(401);
+    const blocked=await app.inject({url:'/api/session',headers:{cookie:`__Host-picket_session=${'e'.repeat(64)}`}});
+    expect(blocked.statusCode).toBe(429);expect(Number(blocked.headers['retry-after'])).toBeGreaterThan(0);
+    expect((await get('/api/session')).statusCode).toBe(200);
+  });
+
+  it('keeps verified account quotas separate behind a shared IP and never deletes a valid session when rate limited',async()=>{
+    const user=jest.spyOn(identity,'user').mockResolvedValueOnce({id:V,name:'Other'});
+    const start=await app.inject('/auth/discord');const state=new URL(start.headers.location!).searchParams.get('state')!;
+    const callback=await app.inject({url:`/auth/callback?state=${state}&code=second-user`,headers:{cookie:`__Host-picket_oauth=${state}`}});
+    const other=callback.cookies.find(c=>c.name==='__Host-picket_session')!.value;user.mockRestore();
+    // beforeEach has already made one authenticated request for the first account.
+    for(let n=0;n<89;n++)expect((await get('/api/session')).statusCode).toBe(200);
+    expect((await get('/api/session')).statusCode).toBe(429);
+    expect((await app.inject({url:'/api/session',headers:{cookie:`__Host-picket_session=${other}`}})).statusCode).toBe(200);
+    const anotherStart=await app.inject('/auth/discord');const anotherState=new URL(anotherStart.headers.location!).searchParams.get('state')!;
+    const anotherCallback=await app.inject({url:`/auth/callback?state=${anotherState}&code=new-session-same-account`,headers:{cookie:`__Host-picket_oauth=${anotherState}`}});
+    const anotherCookie=anotherCallback.cookies.find(c=>c.name==='__Host-picket_session')!.value;
+    expect((await app.inject({url:'/api/session',headers:{cookie:`__Host-picket_session=${anotherCookie}`}})).statusCode).toBe(429);
+    expect(await queryAsAdmin(database,'SELECT count(*)::int AS n FROM stats_web_sessions')).toEqual([{n:3}]);
+  });
   it('serves live recovery flags alongside the unchanged scheduled Administration snapshot', async () => {
     team = true;
     const url = '/api/activity?guild=all';

@@ -12,10 +12,13 @@ interface NameSweep {
   member: { after: string; next: number };
   channel: { after: string; next: number };
 }
+interface CachedVoicePerson extends GatewayVoicePerson {
+  readonly erasedAt?: number;
+}
 
 export class VoiceCollector implements GatewayEventHandler {
   readonly #unavailable = new Set<string>();
-  readonly #people = new Map<string, Map<string, GatewayVoicePerson>>();
+  readonly #people = new Map<string, Map<string, CachedVoicePerson>>();
   readonly #channels = new Map<string, Readonly<Record<string, string>>>();
   readonly #channelRetryAfter = new Map<string, number>();
   readonly #config = new Map<string, { config: StatsConfig; loaded: number }>();
@@ -65,24 +68,94 @@ export class VoiceCollector implements GatewayEventHandler {
     }
   }
 
-  private async hydrate(guildId: string): Promise<Map<string, GatewayVoicePerson>> {
+  private async privacy(guildId: string, userId: string) {
+    return this.buffer.privacyState
+      ? this.buffer.privacyState(guildId, userId)
+      : { excluded: (await this.buffer.isExcluded?.(guildId, userId)) ?? false, erasedAt: 0 };
+  }
+
+  private anonymous(guildId: string, person: CachedVoicePerson, erasedAt = person.erasedAt ?? 0): CachedVoicePerson {
+    const minimal = { userId: person.userId, channelId: person.channelId, bot: person.bot,
+      roles: [], rolesKnown: false, name: '', erasedAt };
+    if (this.#people.get(guildId)?.has(person.userId)) this.#people.get(guildId)!.set(person.userId, minimal);
+    return minimal;
+  }
+
+  private async currentConfig(guildId: string): Promise<StatsConfig> {
+    const config = await this.config(guildId);
+    return config.enabled ? config : this.config(guildId, true);
+  }
+
+  /** Keep only connected IDs while disabled/excluded; resolve fresh identity after reactivation. */
+  private async prepare(guildId: string, person: CachedVoicePerson, config: StatsConfig,
+    options: { readonly delivery?: GatewayDelivery; readonly resolveIdentity?: boolean; readonly freshIdentity?: boolean } = {}): Promise<CachedVoicePerson> {
+    const { delivery, resolveIdentity = true, freshIdentity = true } = options;
+    let privacy: Awaited<ReturnType<VoiceCollector['privacy']>>;
+    try { privacy = await this.privacy(guildId, person.userId); }
+    catch (error) { this.anonymous(guildId, person); throw error; }
+    const erasedAt = Math.max(privacy.erasedAt, person.erasedAt ?? 0);
+    const erased = privacy.erasedAt > (person.erasedAt ?? 0);
+    const stale = delivery !== undefined && privacy.erasedAt > 0 &&
+      (delivery.replayed || delivery.at.getTime() <= privacy.erasedAt);
+    if (erased || privacy.excluded || !config.enabled) this.#followed.delete(`${guildId}:${person.userId}`);
+    const fresh = freshIdentity && delivery !== undefined && !delivery.replayed && delivery.at.getTime() > privacy.erasedAt;
+    let result: CachedVoicePerson = erased && !fresh ? this.anonymous(guildId, person, erasedAt) : { ...person, erasedAt };
+    if (!config.enabled || privacy.excluded || stale) return this.anonymous(guildId, result, erasedAt);
+    // Recheck after slow identity lookups only; ordinary events already supply
+    // current member data and must not trigger polling or duplicate marker reads.
+    if (!resolveIdentity || result.rolesKnown !== false || !result.channelId || !this.rest) return result;
+    result = await this.known(guildId, result);
+    // Privacy may change while a REST lookup is in flight in this or another process.
+    let current: typeof privacy;
+    try { current = await this.privacy(guildId, person.userId); }
+    catch (error) { this.anonymous(guildId, result); throw error; }
+    let active: StatsConfig;
+    try { active = await this.config(guildId, true); }
+    catch (error) { this.anonymous(guildId, result); throw error; }
+    if (!active.enabled || current.excluded || current.erasedAt > erasedAt) {
+      this.#followed.delete(`${guildId}:${person.userId}`);
+      return this.anonymous(guildId, result, Math.max(current.erasedAt, erasedAt));
+    }
+    return result;
+  }
+
+  private async minimizeMemory(): Promise<void> {
+    let failure: unknown;
+    for (const [guildId, people] of this.#people) {
+      try {
+        const config = await this.config(guildId, true);
+        for (const person of people.values()) people.set(person.userId,
+          await this.prepare(guildId, person, config, { resolveIdentity: false }));
+      } catch (error) {
+        // A failed privacy/configuration check must not preserve old named identities.
+        for (const person of people.values()) this.anonymous(guildId, person);
+        failure ??= error;
+      }
+    }
+    if (failure) throw failure;
+  }
+
+  private async hydrate(guildId: string): Promise<Map<string, CachedVoicePerson>> {
     const existing = this.#people.get(guildId);
     if (existing) return existing;
     this.#channels.set(guildId, { ...await this.store.channelNames(guildId), ...this.#channels.get(guildId) });
-    const people = new Map<string, GatewayVoicePerson>();
-    for (const row of await this.store.presence(guildId))
-      people.set(row.user_id, {
+    const people = new Map<string, CachedVoicePerson>();
+    const config = await this.config(guildId);
+    for (const row of await this.store.presence(guildId)) {
+      const person = {
         userId: row.user_id,
         channelId: row.channel_id,
         roles: row.roles,
         bot: false,
         name: row.name ?? row.user_id,
-      });
+      };
+      people.set(row.user_id, await this.prepare(guildId, person, config, { resolveIdentity: false }));
+    }
     this.#people.set(guildId, people);
     return people;
   }
 
-  private async known(guildId: string, person: GatewayVoicePerson): Promise<GatewayVoicePerson> {
+  private async known(guildId: string, person: CachedVoicePerson): Promise<CachedVoicePerson> {
     if (
       person.rolesKnown !== false ||
       !person.channelId ||
@@ -118,11 +191,11 @@ export class VoiceCollector implements GatewayEventHandler {
     };
   }
 
-  private async write(event: VoiceObservation, lease?: Lease): Promise<void> {
-    if (await this.buffer.isExcluded?.(event.guildId, event.userId)) return;
+  private async write(event: VoiceObservation, lease?: Lease): Promise<boolean> {
+    if (await this.buffer.isExcluded?.(event.guildId, event.userId)) return false;
     if (this.#backlog || this.now().getTime() < this.#openUntil) {
       await this.buffer.append(event);
-      return;
+      return true;
     }
     try {
       await this.store.observe(event, lease);
@@ -138,6 +211,7 @@ export class VoiceCollector implements GatewayEventHandler {
         'voice write buffered on persistent disk',
       );
     }
+    return true;
   }
 
   private async observe(
@@ -148,6 +222,11 @@ export class VoiceCollector implements GatewayEventHandler {
   ): Promise<void> {
     let config = await this.config(guildId);
     if (!config.enabled) config = await this.config(guildId, true);
+    if (!config.enabled || await this.buffer.isExcluded?.(guildId, person.userId)) {
+      this.anonymous(guildId, person);
+      this.#followed.delete(`${guildId}:${person.userId}`);
+      return;
+    }
     const was = this.#followed.has(`${guildId}:${person.userId}`);
     const follow = eligible(config, person);
     if (follow && person.channelId && !this.#channels.get(guildId)?.[person.channelId])
@@ -155,7 +234,7 @@ export class VoiceCollector implements GatewayEventHandler {
     // Temporary connected state can be persisted in healthy enabled guilds to support later role gains.
     // Only eligible transitions or closure of an existing tracked presence may enter the disk journal.
     const observation: VoiceObservation = {
-      ...person,
+      userId: person.userId, channelId: person.channelId, roles: person.roles, bot: person.bot, name: person.name,
       key: `${delivery.key}:${person.userId}`,
       guildId,
       shardId: delivery.shardId,
@@ -165,7 +244,13 @@ export class VoiceCollector implements GatewayEventHandler {
         ? (this.#channels.get(guildId)?.[person.channelId] ?? person.channelId)
         : '',
     };
-    if (follow || was) await this.write(observation, delivery.lease);
+    if (follow || was) {
+      if (!(await this.write(observation, delivery.lease))) {
+        this.anonymous(guildId, person);
+        this.#followed.delete(`${guildId}:${person.userId}`);
+        return;
+      }
+    }
     else if (config.enabled && this.#openUntil <= this.now().getTime())
       await this.store.observe(observation, delivery.lease);
     if (follow) this.#followed.add(`${guildId}:${person.userId}`);
@@ -193,8 +278,9 @@ export class VoiceCollector implements GatewayEventHandler {
         this.#channels.set(event.guildId, { ...this.#channels.get(event.guildId), ...event.voiceSnapshot.channels });
         await this.store.rememberChannelNames(event.guildId, event.voiceSnapshot.channels, delivery.lease);
         const resolved = [];
+        const config = await this.currentConfig(event.guildId);
         for (const person of event.voiceSnapshot.people)
-          resolved.push(await this.known(event.guildId, person));
+          resolved.push(await this.prepare(event.guildId, { ...person, erasedAt: old.get(person.userId)?.erasedAt ?? 0 }, config, { delivery }));
         const people = new Map(resolved.filter((p) => p.channelId !== null).map((p) => [p.userId, p]));
         this.#people.set(event.guildId, people);
         await this.store.metadata(
@@ -217,11 +303,12 @@ export class VoiceCollector implements GatewayEventHandler {
       case 'voice_state': {
         const people = await this.hydrate(event.guildId);
         const previous = people.get(event.person.userId);
-        const resolved = await this.known(event.guildId, event.person);
-        const person =
-          resolved.rolesKnown !== false || !previous
-            ? resolved
-            : { ...resolved, roles: previous.roles, bot: previous.bot, name: previous.name };
+        const cachedIdentity = event.person.rolesKnown === false && previous?.rolesKnown !== false ? previous : undefined;
+        const incoming = cachedIdentity
+          ? { ...event.person, roles: cachedIdentity.roles, rolesKnown: true, bot: cachedIdentity.bot, name: cachedIdentity.name, erasedAt: cachedIdentity.erasedAt ?? 0 }
+          : { ...event.person, erasedAt: previous?.erasedAt ?? 0 };
+        const person = await this.prepare(event.guildId, incoming, await this.currentConfig(event.guildId),
+          { delivery, freshIdentity: cachedIdentity === undefined });
         if (person.channelId === null) people.delete(person.userId);
         else people.set(person.userId, person);
         if (
@@ -237,11 +324,19 @@ export class VoiceCollector implements GatewayEventHandler {
         return;
       }
       case 'voice_member': {
-        await this.store.rememberMemberName(event.guildId, event.userId, event.name, delivery.lease);
         const people = await this.hydrate(event.guildId);
         const previous = people.get(event.userId);
+        const privacy = await this.privacy(event.guildId, event.userId);
+        if (privacy.excluded) {
+          if (previous) this.anonymous(event.guildId, previous, privacy.erasedAt);
+          this.#followed.delete(`${event.guildId}:${event.userId}`);
+          return;
+        }
+        if (!(privacy.erasedAt > 0 && delivery.replayed) && delivery.at.getTime() > privacy.erasedAt)
+          await this.store.rememberMemberName(event.guildId, event.userId, event.name, delivery.lease);
         if (!previous) return;
-        const person = { ...previous, roles: event.roles, name: event.name, bot: event.bot };
+        const person = await this.prepare(event.guildId, { ...previous, roles: event.roles, rolesKnown: true,
+          name: event.name, bot: event.bot }, await this.currentConfig(event.guildId), { delivery });
         people.set(event.userId, person);
         await this.observe(event.guildId, person, delivery);
         return;
@@ -398,6 +493,8 @@ export class VoiceCollector implements GatewayEventHandler {
           continue;
         }
         try {
+          const before = await this.privacy(guildId, id);
+          if (before.excluded) continue;
           const version = this.#nameVersions.get(guildId) ?? 0;
           const member = await this.rest.get(`/guilds/${guildId}/members/${id}`) as {
             nick?: string | null; user?: { id?: string; global_name?: string | null; username?: string };
@@ -406,9 +503,12 @@ export class VoiceCollector implements GatewayEventHandler {
           if (member.user?.id !== id || typeof name !== 'string' || !name.trim())
             throw new Error('Invalid member identity');
           await this.applyNameRefresh(guildId, lease, version, async () => {
+            const current = await this.privacy(guildId, id);
+            if (current.excluded || current.erasedAt > before.erasedAt) return;
             await this.store.rememberMemberName(guildId, id, name, lease);
             const person = this.#people.get(guildId)?.get(id);
-            if (person) this.#people.get(guildId)!.set(id, { ...person, name });
+            if (person) this.#people.get(guildId)!.set(id,
+              await this.prepare(guildId, { ...person, name }, await this.config(guildId, true), { resolveIdentity: false }));
           });
         } catch (error) {
           if (error instanceof StatsLeaseLostError) throw error;
@@ -452,6 +552,8 @@ export class VoiceCollector implements GatewayEventHandler {
     if (this.#busy) return;
     this.#busy = true;
     try {
+      // Run before SQL/backlog backoff and before the 30-second checkpoint throttle.
+      await this.minimizeMemory();
       if (this.now().getTime() >= this.#openUntil) {
         try {
           const replayed = await this.buffer.replay(
@@ -496,7 +598,7 @@ export class VoiceCollector implements GatewayEventHandler {
         const open = await this.store.openUserIds(guildId);
         // Handles activation, opt-in and target changes while a person is already connected.
         for (const unknown of people.values()) {
-          const person = await this.known(guildId, unknown);
+          const person = await this.prepare(guildId, unknown, config);
           people.set(person.userId, person);
           if (open.has(person.userId) || !eligible(config, person)) continue;
           const key = `reconcile:${lease.token}:${guildId}:${person.userId}:${this.now().getTime()}`;

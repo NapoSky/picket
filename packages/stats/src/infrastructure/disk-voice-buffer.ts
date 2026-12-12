@@ -255,6 +255,22 @@ export class DiskVoiceBuffer implements DurableVoiceBuffer {
     }
     return false;
   }
+  async privacyState(guildId: string, userId: string): Promise<{ excluded: boolean; erasedAt: number }> {
+    let erasedAt = 0;
+    for (const name of [marker('erased', guildId, userId), `erased-${digest(`${guildId}:${userId}`)}`,
+      `erased-guild-${digest(guildId)}`]) {
+      let raw: string;
+      try { raw = await readFile(join(this.directory, name), 'utf8'); }
+      catch (error) {
+        if ((error as NodeJS.ErrnoException).code === 'ENOENT') continue;
+        throw error;
+      }
+      const at = Number(raw);
+      if (!Number.isFinite(at) || at < 0 || !raw.trim()) throw new Error('Invalid voice privacy marker');
+      erasedAt = Math.max(erasedAt, at);
+    }
+    return { excluded: await this.isExcluded(guildId, userId), erasedAt };
+  }
   async setExcluded(guildId: string, userId: string, excluded: boolean): Promise<void> {
     await this.locked(async () => {
       const target = join(this.directory, marker('excluded', guildId, userId));

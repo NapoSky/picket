@@ -292,6 +292,24 @@ describe('voice facts, RLS, erasure and recovery (PostgreSQL)', () => {
     expect(await queryAsAdmin(database, 'SELECT * FROM stats_voice_events')).toHaveLength(1);
     expect(await queryAsAdmin(database, 'SELECT * FROM stats_voice_segments')).toHaveLength(1);
   });
+
+  it('clears roles on normal, role-change and privacy closures while retaining the historical time and participant',async()=>{
+    const begin=observation();await store.observe(begin);
+    expect((await queryAsAdmin(database,'SELECT current_roles FROM stats_voice_segments'))[0]?.current_roles).toEqual([R]);
+    const end=new Date(Date.now()-1000).toISOString();
+    await store.observe(observation({key:'closed',channelId:null,at:end}));
+    expect(await queryAsAdmin(database,'SELECT current_roles,started_at,ended_at FROM stats_voice_segments')).toEqual([
+      {current_roles:[],started_at:new Date(begin.at),ended_at:new Date(end)},
+    ]);
+    expect(await queryAsAdmin(database,'SELECT name FROM stats_users')).toEqual([{name:'Alice'}]);
+    await store.observe(observation({key:'rejoined',at:new Date().toISOString()}));
+    await store.setPrivacy(A,U,true,false);
+    expect(await queryAsAdmin(database,'SELECT count(*)::int AS n FROM stats_voice_segments WHERE cardinality(current_roles)>0')).toEqual([{n:0}]);
+    const renamed=await queryAsAdmin(database,'SELECT name FROM stats_users');
+    await store.rememberMemberName(A,U,'Must not be collected');
+    expect(await queryAsAdmin(database,'SELECT name FROM stats_users')).toEqual(renamed);
+    expect(await store.nameTargets(A,'member','',10)).not.toContain(U);
+  });
   it('purges all expired history while keeping opt-out configuration', async () => {
     await store.observe(observation());
     await store.observe(
