@@ -38,6 +38,7 @@ describe('deployment backups', () => {
       '#!/bin/bash', 'printf "%s\\n" "$*" >> "$TEST_CALLS"',
       'printf "%s:%s\\n" "$PICKET_BACKUP_UID" "$PICKET_BACKUP_GID" >> "$TEST_IDENTITIES"', 'case "$*" in',
       '  "compose exec -T picket node -p "*) printf "%s" "${TEST_RUNNING_IMAGE:-}" ;;',
+      '  "compose config --services") printf "postgres\\npicket\\npicket-stats\\noperations-exporter\\nprometheus\\n" ;;',
       '  "compose run --rm -T backup "*|"compose run --rm -T --no-deps backup "*) exec "$TEST_RUNNER" "${@: -1}" ;;',
       '  *) exit 0 ;;', 'esac', '',
     ].join('\n'), { mode: 0o755 });
@@ -50,7 +51,7 @@ describe('deployment backups', () => {
     await run('rollout.sh', 'ghcr.io/example/picket@sha256:' + 'a'.repeat(64));
     const recorded = await calls();
     const dump = recorded.findIndex((call) => call.includes('pg_dump'));
-    const migration = recorded.findIndex((call) => call.endsWith('run --rm migrate'));
+    const migration = recorded.findIndex((call) => call.endsWith('run --rm --no-deps migrate'));
     const rollout = recorded.findIndex((call) => call.startsWith('rollout '));
     expect(dump).toBeGreaterThanOrEqual(0);
     expect(dump).toBeLessThan(migration);
@@ -74,6 +75,18 @@ describe('deployment backups', () => {
     expect((await calls()).some(call => call.startsWith('compose up '))).toBe(false);
   });
 
+  it('preserves existing infrastructure and prevents every auxiliary deployment command from reconciling database dependencies', async () => {
+    await run('rollout.sh', 'image');
+    const recorded = await calls();
+    expect(recorded).toContain('compose up -d --wait --no-recreate postgres traefik');
+    expect(recorded).toContain('compose run --rm --no-deps migrate');
+    expect(recorded).toContain('compose run --rm --no-deps deploy-commands');
+    expect(recorded).toContain('compose up -d --no-deps operations-exporter prometheus');
+    for (const call of recorded.filter(call => call.startsWith('compose run ') || call.startsWith('compose up '))) {
+      expect(call).toMatch(/--no-deps|--no-recreate/);
+    }
+  });
+
   it.each([
     ['backup.sh', 'daily'], ['backup.sh', 'start'], ['rollout.sh', 'image'],
   ])('passes the deployment user identity dynamically from %s (%s), leaving .env untouched', async (script, arg) => {
@@ -90,7 +103,7 @@ describe('deployment backups', () => {
   it.each(['FAIL_DUMP', 'FAIL_ENCRYPT'])('aborts before migration when %s fails, and removes partial archives', async (failure) => {
     env[failure] = '1';
     await expect(run('rollout.sh', 'image')).rejects.toThrow();
-    expect((await calls()).some((call) => call.includes('run --rm migrate') || call.startsWith('rollout '))).toBe(false);
+    expect((await calls()).some((call) => call.includes('run --rm --no-deps migrate') || call.startsWith('rollout '))).toBe(false);
     expect((await readdir(backups)).filter((name) => name.startsWith('picket-'))).toEqual([]);
   });
 
@@ -99,7 +112,7 @@ describe('deployment backups', () => {
     await expect(run('rollout.sh', 'image')).rejects.toThrow();
     await writeFile(join(deploy, 'recipients'), 'AGE-SECRET-KEY-PRIVATE\n');
     await expect(run('rollout.sh', 'image')).rejects.toThrow();
-    expect((await calls()).some((call) => call.includes('run --rm migrate'))).toBe(false);
+    expect((await calls()).some((call) => call.includes('run --rm --no-deps migrate'))).toBe(false);
   });
 
   it('records the image serving before migration, rather than the target image, and starts daily backups', async () => {
@@ -131,7 +144,7 @@ describe('deployment backups', () => {
     await writeFile(join(bin, 'tee'), '#!/bin/sh\ncat\nprintf corrupt > "$1"\n', { mode: 0o755 });
     await expect(run('rollout.sh', 'image')).rejects.toThrow(/read-back verification/);
     expect((await readdir(backups)).filter((name) => name.startsWith('picket-'))).toEqual([]);
-    expect((await calls()).some((call) => call.includes('run --rm migrate'))).toBe(false);
+    expect((await calls()).some((call) => call.includes('run --rm --no-deps migrate'))).toBe(false);
   });
 
   it('expires old snapshots even if the daily dump fails, and preserves unrelated paths and symlinks', async () => {

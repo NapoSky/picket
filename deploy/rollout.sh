@@ -25,7 +25,10 @@ fi
 
 docker compose pull picket picket-stats
 docker compose build backup
-docker compose up -d --wait postgres traefik
+# Application releases may start missing infrastructure, but must never recreate
+# an existing database or proxy from a changed Compose configuration.
+# Infrastructure changes are applied explicitly during their maintenance window.
+docker compose up -d --wait --no-recreate postgres traefik
 docker compose exec -T postgres sh /opt/picket/monitoring-role.sh
 # Before migration, the snapshot belongs to the image currently serving requests.
 # On a first install there is no previous image; use the initial deployment image.
@@ -34,7 +37,7 @@ if [ -z "$BACKUP_SOURCE_IMAGE" ] || [ "$BACKUP_SOURCE_IMAGE" = unknown ]; then B
 export BACKUP_SOURCE_IMAGE
 ./backup.sh pre-migration
 unset BACKUP_SOURCE_IMAGE
-docker compose run --rm migrate
+docker compose run --rm --no-deps migrate
 docker rollout -f compose.yml picket
 docker rollout -f compose.yml picket-stats
 docker compose up -d --no-deps backup
@@ -47,7 +50,7 @@ for service in $(docker compose config --services); do
   esac
 done
 if [ -n "$monitoring_services" ]; then
-  docker compose up -d $monitoring_services
+  docker compose up -d --no-deps $monitoring_services
   docker compose restart $monitoring_services
 fi
-docker compose run --rm deploy-commands
+docker compose run --rm --no-deps deploy-commands

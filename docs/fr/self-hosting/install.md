@@ -94,6 +94,11 @@ Le script verrouille le déploiement, récupère l’image, construit l’image 
 Il exige ensuite une sauvegarde chiffrée vérifiée **avant** les migrations, remplace les réplicas, démarre le service de
 sauvegarde quotidienne et enregistre les commandes slash (seulement si leur définition a changé).
 
+Les déploiements applicatifs préservent les conteneurs PostgreSQL et Traefik existants. Les opérations de sauvegarde,
+migration, enregistrement des commandes et monitoring ne reconfigurent pas leurs dépendances de base de données.
+Appliquez explicitement les changements d'infrastructure pendant une maintenance ; pour une nouvelle version majeure,
+suivez la [procédure PostgreSQL](./postgresql-upgrade).
+
 Enfin, dans le Developer Portal, renseignez **Interactions Endpoint URL** avec `https://<votre hôte>/interactions`.
 Discord envoie une requête signée pour la vérifier : le point d'accès doit répondre, faites donc cette étape une fois
 PICKET démarré.

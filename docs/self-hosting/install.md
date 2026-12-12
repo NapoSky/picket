@@ -92,6 +92,10 @@ The script locks the deployment, pulls the image, builds the backup image and st
 requires a verified encrypted backup **before** migrations, replaces the replicas, starts the daily backup service
 and registers slash commands (only if their definition changed).
 
+Application rollouts preserve existing PostgreSQL and Traefik containers. Backup, migration, command-registration
+and monitoring operations do not reconcile their database dependencies. Apply infrastructure changes explicitly
+during maintenance; use the [PostgreSQL upgrade procedure](./postgresql-upgrade) for a major-version change.
+
 Finally, in the Developer Portal, set **Interactions Endpoint URL** to `https://<your host>/interactions`. Discord sends a
 signed request to check it: the endpoint must answer, so complete this step once PICKET is running.
 
