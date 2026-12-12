@@ -85,7 +85,7 @@ pnpm docs:build         # build the documentation
 ```
 
 Before integration tests, start Docker Engine or Docker Desktop and check `docker info`. Testcontainers starts its own
-PostgreSQL 18 container and creates isolated, migrated test databases; it does not use the development database below.
+PostgreSQL 19 container and creates isolated, migrated test databases; it does not use the development database below.
 No Discord credentials are needed for the automated tests: Discord replies and messages use test doubles.
 
 ### Develop and test the stats dashboard
@@ -97,7 +97,7 @@ pnpm stats:dev admin --host       # administrator preview on all interfaces
 pnpm stats:dev --host 192.168.1.10 # listen on a specific address
 pnpm stats:dev officer           # officer in Demo regiment, member in Demo allies
 pnpm stats:test                  # typecheck, stats unit tests, config and secret initialization
-pnpm stats:test:int              # stats integration tests, isolated PostgreSQL 18 (Docker)
+pnpm stats:test:int              # stats integration tests, isolated PostgreSQL 19 (Docker)
 pnpm stats:test:load             # opt-in benchmark: 300 guilds × 50 people × 8 segments/day × 60 days (Docker)
 ```
 

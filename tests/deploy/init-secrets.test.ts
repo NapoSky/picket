@@ -122,7 +122,7 @@ describe('secrets initialization', () => {
       '  image) exit 1 ;;',
       '  build) exit 0 ;;',
       '  run)',
-      '    while [ "$1" != picket-postgres-backup:18 ]; do shift; done',
+      '    while [ "$1" != picket-postgres-backup:19 ]; do shift; done',
       '    shift; cd "$TEST_SECRETS"; exec "$TEST_KEYGEN" "$@" ;;',
       '  *) exit 1 ;;', 'esac', '',
     ].join('\n'), { mode: 0o755 });
@@ -132,9 +132,9 @@ describe('secrets initialization', () => {
     env.TEST_KEYGEN = join(bin, 'test-keygen');
     await run();
     const calls = await readFile(env.TEST_DOCKER_CALLS, 'utf8');
-    expect(calls).toContain('build -t picket-postgres-backup:18 ./backup');
+    expect(calls).toContain('build -t picket-postgres-backup:19 ./backup');
     expect(calls).toContain(`--mount type=bind,source=${deploy}/secrets,target=/keys --workdir /keys`);
-    expect(calls).toContain('--entrypoint age-keygen picket-postgres-backup:18 -y backup_identity');
+    expect(calls).toContain('--entrypoint age-keygen picket-postgres-backup:19 -y backup_identity');
     expect((await stat(secret('backup_identity'))).mode & 0o777).toBe(0o600);
   });
 });

@@ -78,7 +78,7 @@ pnpm test:all      # les deux
 ```
 
 Démarrez Docker Engine ou Docker Desktop avant les tests d'intégration, puis vérifiez que `docker info` fonctionne.
-Testcontainers démarre PostgreSQL 18 (`postgres:18-alpine`), crée des bases isolées, applique les migrations et se connecte
+Testcontainers démarre PostgreSQL 19 (`postgres:19-alpine`), crée des bases isolées, applique les migrations et se connecte
 avec le rôle applicatif soumis à la sécurité par ligne. Les tests n'utilisent ni votre base de développement ni vos
 identifiants Discord. Les bases de test et le conteneur sont supprimés à la fin de l'exécution.
 

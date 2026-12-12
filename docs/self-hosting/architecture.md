@@ -23,7 +23,7 @@ The dashboard uses the same entry to display statistics. The lower branches supp
 | Traefik | Only published port: HTTPS `443`. Routes `POST /interactions` to the bot (`8080`), dashboard traffic to `8082`, and Grafana to `3000`. ACME certificates use Cloudflare DNS-01. |
 | `picket` | Four roles: HTTP ingress, Gateway shards, jobs and war-log poller. Verifies Discord signatures, enforces permissions, manages todolists/timers and publishes through REST. |
 | `picket-stats` | Dedicated HTTP process: Discord OAuth, dashboard, reports and individual controls. Bounded SQL pool; voice collection stays in the bot. Without `DASHBOARD_HOST`, only the health endpoint runs. |
-| PostgreSQL 18 | Guild data isolated by RLS, leases/fencing, Gateway and OAuth sessions, public Foxhole state and admin snapshots. |
+| PostgreSQL 19 | Guild data isolated by RLS, leases/fencing, Gateway and OAuth sessions, public Foxhole state and admin snapshots. |
 | `voice-buffer` | Shared bot/dashboard volume: voice recovery journal and opt-out/erasure markers. |
 | `backup` | Scheduled and pre-migration backups, `pg_dump` encrypted with the public age key. `BACKUP_DIR` holds at most five archives, none older than 30 days. |
 | One-off tools | `migrate`, `deploy-commands`, `purge` and `restore`, using the `tools` profile. Restore receives the private key separately. |

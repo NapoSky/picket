@@ -1,5 +1,7 @@
 # Installation
 
+Existing PostgreSQL 18 installations must follow the [PostgreSQL 19 migration procedure](./postgresql-upgrade) before using the updated Compose files with their database.
+
 ::: warning License
 PICKET is licensed under the [PolyForm Noncommercial License 1.0.0](https://polyformproject.org/licenses/noncommercial/1.0.0).
 Running it for your own community, regiment or association is allowed; selling it, or offering it as a paid service, is
@@ -48,7 +50,7 @@ dashboard is disabled. Neither the bot token nor the OAuth credential is generat
 
 ## 3. Prepare backups
 
-Backup tools run in their own container, built from `backup/Dockerfile` with PostgreSQL 18, `pg_dump` and `age`.
+Backup tools run in their own container, built from `backup/Dockerfile` with PostgreSQL 19, `pg_dump` and `age`.
 You do not need to install these tools on the server. Set up encryption **before the first deployment**: a missing
 or failed backup blocks migrations.
 

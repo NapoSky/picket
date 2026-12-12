@@ -24,7 +24,7 @@ panne, aux sauvegardes et à la supervision.
 | Traefik | Seul port publié : HTTPS `443`. Route `POST /interactions` vers le bot (`8080`), le dashboard vers `8082` et Grafana vers `3000`. Certificats ACME par DNS-01 Cloudflare. |
 | `picket` | Quatre rôles : ingress HTTP, shards Gateway, jobs et poller war-log. Vérifie les signatures Discord, contrôle les permissions, gère todolists/timers et publie via REST. |
 | `picket-stats` | Processus HTTP dédié : OAuth Discord, dashboard, rapports et droits individuels. Pool SQL borné ; la collecte vocale reste dans le bot. Sans `DASHBOARD_HOST`, seul l'endpoint de santé fonctionne. |
-| PostgreSQL 18 | Données par guilde isolées par RLS, coordination par leases/fencing, sessions Gateway et OAuth, état public Foxhole et instantanés admin. |
+| PostgreSQL 19 | Données par guilde isolées par RLS, coordination par leases/fencing, sessions Gateway et OAuth, état public Foxhole et instantanés admin. |
 | `voice-buffer` | Volume partagé bot/dashboard : journal vocal de reprise et marqueurs de refus/effacement. |
 | `backup` | Sauvegardes planifiées et avant migration, `pg_dump` chiffré avec la clé publique age. Répertoire `BACKUP_DIR`, cinq archives maximum, aucune de plus de 30 jours. |
 | Outils ponctuels | `migrate`, `deploy-commands`, `purge` et `restore`, dans le profil `tools`. Le restaurateur reçoit séparément la clé privée. |

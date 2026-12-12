@@ -8,12 +8,14 @@ import socket
 import threading
 import time
 import urllib.parse
+from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 SERVICES = ("picket", "picket-stats", "postgres", "traefik", "backup", "grafana",
             "prometheus", "loki", "alloy", "node-exporter",
             "postgres-exporter", "operations-exporter")
 LOCK = threading.Lock()
+DOCKER_CONCURRENCY = 8
 
 
 class DockerConnection(http.client.HTTPConnection):
@@ -67,34 +69,41 @@ def container_metrics(containers, inspect, previous):
     counts = {name: {"running": 0, "healthy": 0} for name in SERVICES}
     counters = {name: int(previous.get("totals", {}).get(name, 0)) for name in SERVICES}
     seen = {}
-    for container in containers:
-        service = container.get("Labels", {}).get("com.docker.compose.service")
-        # Ignore Compose one-off tools, including backups run before migrations.
-        if service not in counts or container.get("Labels", {}).get("com.docker.compose.oneoff", "false").lower() == "true":
-            continue
-        info = inspect(container["Id"])
-        state = info["State"]
-        counts[service]["running"] += int(state.get("Running", False))
-        counts[service]["healthy"] += int(state.get("Running", False) and state.get("Health", {}).get("Status", "healthy") == "healthy")
-        current = int(info.get("RestartCount", 0))
-        old = int(previous.get("seen", {}).get(container["Id"], 0))
-        counters[service] += max(0, current - old)
-        seen[container["Id"]] = current
+    # Ignore Compose one-off tools, including backups run before migrations.
+    selected = [item for item in containers
+                if item.get("Labels", {}).get("com.docker.compose.service") in counts
+                and item.get("Labels", {}).get("com.docker.compose.oneoff", "false").lower() != "true"]
+    with ThreadPoolExecutor(max_workers=DOCKER_CONCURRENCY) as pool:
+        for container, info in zip(selected, pool.map(inspect, [item["Id"] for item in selected])):
+            service = container["Labels"]["com.docker.compose.service"]
+            state = info["State"]
+            counts[service]["running"] += int(state.get("Running", False))
+            counts[service]["healthy"] += int(state.get("Running", False) and state.get("Health", {}).get("Status", "healthy") == "healthy")
+            current = int(info.get("RestartCount", 0))
+            old = int(previous.get("seen", {}).get(container["Id"], 0))
+            counters[service] += max(0, current - old)
+            seen[container["Id"]] = current
     return counts, {"totals": counters, "seen": seen}
 
 
 def resource_metrics(containers, stats):
     resources = {name: {"memory_bytes": 0, "cpu_seconds_total": 0, "stats_available": 0} for name in SERVICES}
+    selected = []
     for container in containers:
         service = container.get("Labels", {}).get("com.docker.compose.service")
         if service not in resources or container.get("State") != "running" or container.get("Labels", {}).get("com.docker.compose.oneoff", "false").lower() == "true":
             continue
-        data = stats(container["Id"])
-        memory = data.get("memory_stats", {})
-        cache = memory.get("stats", {}).get("inactive_file", memory.get("stats", {}).get("total_inactive_file", 0))
-        resources[service]["memory_bytes"] += max(0, memory.get("usage", 0) - cache)
-        resources[service]["cpu_seconds_total"] += data.get("cpu_stats", {}).get("cpu_usage", {}).get("total_usage", 0) / 1e9
-        resources[service]["stats_available"] += 1
+        selected.append(container)
+    # Docker stats reads may wait for a sample. Serial reads across the whole stack
+    # exceed Prometheus's scrape timeout; bound concurrency without exporting identities.
+    with ThreadPoolExecutor(max_workers=DOCKER_CONCURRENCY) as pool:
+        for container, data in zip(selected, pool.map(stats, [item["Id"] for item in selected])):
+            service = container["Labels"]["com.docker.compose.service"]
+            memory = data.get("memory_stats", {})
+            cache = memory.get("stats", {}).get("inactive_file", memory.get("stats", {}).get("total_inactive_file", 0))
+            resources[service]["memory_bytes"] += max(0, memory.get("usage", 0) - cache)
+            resources[service]["cpu_seconds_total"] += data.get("cpu_stats", {}).get("cpu_usage", {}).get("total_usage", 0) / 1e9
+            resources[service]["stats_available"] += 1
     return resources
 
 

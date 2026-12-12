@@ -18,8 +18,8 @@ fi
 # has already been moved off-host. Never rotate keys on a repeated init.
 if [ ! -s secrets/backup_recipients ]; then
   if ! command -v age-keygen >/dev/null 2>&1; then
-    if ! docker image inspect picket-postgres-backup:18 >/dev/null 2>&1; then
-      docker build -t picket-postgres-backup:18 ./backup
+    if ! docker image inspect picket-postgres-backup:19 >/dev/null 2>&1; then
+      docker build -t picket-postgres-backup:19 ./backup
     fi
   fi
 
@@ -29,7 +29,7 @@ if [ ! -s secrets/backup_recipients ]; then
     else
       docker run --rm --user "$(id -u):$(id -g)" \
         --mount "type=bind,source=$PWD/secrets,target=/keys" --workdir /keys \
-        --entrypoint age-keygen picket-postgres-backup:18 "$@"
+        --entrypoint age-keygen picket-postgres-backup:19 "$@"
     fi
   }
 

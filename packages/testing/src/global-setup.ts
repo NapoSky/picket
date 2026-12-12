@@ -1,6 +1,7 @@
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from '@testcontainers/postgresql';
 import { Client } from 'pg';
 import { ADMIN_URL_ENV, APP_PASSWORD, APP_ROLE, MIGRATOR_PASSWORD, MIGRATOR_ROLE } from './constants';
+import { composeImages } from './compose';
 
 declare global {
   var __PICKET_PG__: StartedPostgreSqlContainer | undefined;
@@ -8,7 +9,7 @@ declare global {
 
 /** Jest globalSetup: one PostgreSQL instance for the entire integration suite. */
 export default async function globalSetup(): Promise<void> {
-  const container = await new PostgreSqlContainer('postgres:18-alpine')
+  const container = await new PostgreSqlContainer(composeImages().postgres!)
     .withUsername('postgres')
     .withPassword('postgres')
     .withDatabase('postgres')

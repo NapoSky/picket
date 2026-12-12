@@ -1,4 +1,4 @@
-FROM postgres:18-alpine
+FROM postgres:19-alpine
 RUN apk add --no-cache age bash python3 coreutils util-linux
 ARG PICKET_VERSION=unknown
 ENV PICKET_VERSION=${PICKET_VERSION} BACKUP_DIR=/backups

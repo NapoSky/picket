@@ -73,7 +73,7 @@ pnpm test:all      # both
 ```
 
 Start Docker Engine or Docker Desktop before running integration tests, and check that `docker info` succeeds.
-Testcontainers starts PostgreSQL 18 (`postgres:18-alpine`), creates isolated databases, applies the migrations and connects
+Testcontainers starts PostgreSQL 19 (`postgres:19-alpine`), creates isolated databases, applies the migrations and connects
 through the application role subject to row-level security. The tests do not use your development database or Discord
 credentials. Test databases and the container are removed at the end of the run.
 

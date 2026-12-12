@@ -2,6 +2,7 @@ import importlib.util
 import pathlib
 import tempfile
 import time
+import threading
 import unittest
 
 spec = importlib.util.spec_from_file_location("operations", pathlib.Path("deploy/monitoring/exporter.py"))
@@ -61,6 +62,36 @@ class OperationalMetadata(unittest.TestCase):
             self.assertEqual(result["picket_backup_failure_since"], 0)
             self.assertNotIn("PRIVATE", str(result))
             self.assertNotIn("picket-valid", str(result))
+
+    def test_docker_reads_overlap_without_unbounded_concurrency(self):
+        for kind in ("inspect", "stats"):
+            with self.subTest(kind=kind):
+                barrier = threading.Barrier(8, timeout=2)
+                lock = threading.Lock()
+                active = 0
+                peak = 0
+
+                def read(_identity):
+                    nonlocal active, peak
+                    with lock:
+                        active += 1
+                        peak = max(peak, active)
+                    try:
+                        barrier.wait()
+                        return {"memory_stats": {"usage": 1}, "State": {"Running": True}}
+                    finally:
+                        with lock:
+                            active -= 1
+
+                containers = [container(str(index)) for index in range(16)]
+                if kind == "stats":
+                    result = operations.resource_metrics(containers, read)
+                    self.assertEqual(result["picket"]["memory_bytes"], 16)
+                    self.assertEqual(result["picket"]["stats_available"], 16)
+                else:
+                    result, _state = operations.container_metrics(containers, read, {})
+                    self.assertEqual(result["picket"]["running"], 16)
+                self.assertEqual(peak, 8)
 
 
 if __name__ == "__main__":

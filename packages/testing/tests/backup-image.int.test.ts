@@ -1,16 +1,21 @@
 import { resolve } from 'node:path';
 import { randomBytes } from 'node:crypto';
-import { GenericContainer, Wait, type StartedTestContainer } from 'testcontainers';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { pipeline } from 'node:stream/promises';
+import { GenericContainer, Network, Wait, type StartedNetwork, type StartedTestContainer } from 'testcontainers';
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from '@testcontainers/postgresql';
 import { Client } from 'pg';
-import { createTestDatabase, queryAsAdmin, ADMIN_URL_ENV, APP_ROLE, APP_PASSWORD, MIGRATOR_ROLE, MIGRATOR_PASSWORD, type TestDatabase } from '@picket/testing';
+import { composeImages, createTestDatabase, queryAsAdmin, ADMIN_URL_ENV, APP_ROLE, APP_PASSWORD, MIGRATOR_ROLE, MIGRATOR_PASSWORD, type TestDatabase } from '@picket/testing';
 
 // Build the actual production backup image; no fake encoder or export implementation.
-describe('encrypted backup image (PostgreSQL 18)', () => {
+describe.each(['postgres:18-alpine', composeImages().postgres!])('encrypted backup and upgrade from %s to production PostgreSQL', (sourceImage) => {
   let source: TestDatabase;
   let destination: TestDatabase;
   let backup: StartedTestContainer;
   let postgres: StartedPostgreSqlContainer;
+  let restoredPostgres: StartedPostgreSqlContainer;
+  let network: StartedNetwork;
   let previousAdminUrl: string | undefined;
   let identity: string;
   let archive: string;
@@ -18,23 +23,30 @@ describe('encrypted backup image (PostgreSQL 18)', () => {
   beforeAll(async () => {
     // Dedicated cluster: dumping shared catalogs must not block concurrent DROP DATABASE
     // in other integration suites.
-    postgres = await new PostgreSqlContainer('postgres:18-alpine').withUsername('postgres')
+    network = await new Network().start();
+    postgres = await new PostgreSqlContainer(sourceImage).withNetwork(network).withNetworkAliases('source')
+      .withUsername('postgres')
       .withPassword('postgres').withDatabase('postgres').start();
+    restoredPostgres = await new PostgreSqlContainer(composeImages().postgres!).withNetwork(network).withNetworkAliases('destination')
+      .withUsername('postgres').withPassword('postgres').withDatabase('postgres').start();
     previousAdminUrl = process.env[ADMIN_URL_ENV];
+    for (const cluster of [postgres, restoredPostgres]) {
+      const admin = new Client({ connectionString: cluster.getConnectionUri() });
+      await admin.connect();
+      try {
+        await admin.query(`CREATE ROLE ${APP_ROLE} LOGIN PASSWORD '${APP_PASSWORD}' NOSUPERUSER NOBYPASSRLS`);
+        await admin.query(`CREATE ROLE ${MIGRATOR_ROLE} LOGIN PASSWORD '${MIGRATOR_PASSWORD}' NOSUPERUSER NOBYPASSRLS CREATEDB`);
+      } finally { await admin.end(); }
+    }
     process.env[ADMIN_URL_ENV] = postgres.getConnectionUri();
-    const admin = new Client({ connectionString: postgres.getConnectionUri() });
-    await admin.connect();
-    try {
-      await admin.query(`CREATE ROLE ${APP_ROLE} LOGIN PASSWORD '${APP_PASSWORD}' NOSUPERUSER NOBYPASSRLS`);
-      await admin.query(`CREATE ROLE ${MIGRATOR_ROLE} LOGIN PASSWORD '${MIGRATOR_PASSWORD}' NOSUPERUSER NOBYPASSRLS CREATEDB`);
-    } finally { await admin.end(); }
     source = await createTestDatabase();
+    process.env[ADMIN_URL_ENV] = restoredPostgres.getConnectionUri();
     destination = await createTestDatabase({ migrate: false });
     const image = await GenericContainer.fromDockerfile(resolve('deploy/backup'))
       .withBuildkit().withCache(true).build('picket-backup-test:' + randomBytes(4).toString('hex'));
-    backup = await image.withNetworkMode('container:' + postgres.getId())
+    backup = await image.withNetwork(network)
       .withEnvironment({
-        PGHOST: '127.0.0.1', PGDATABASE: new URL(source.adminUrl.reveal()).pathname.slice(1),
+        PGHOST: 'source', PGDATABASE: new URL(source.adminUrl.reveal()).pathname.slice(1),
         BACKUP_DIR: '/tmp/backups', BACKUP_RECIPIENTS_FILE: '/tmp/recipients', POSTGRES_PASSWORD_FILE: '/tmp/pg-password',
       })
       .withCopyContentToContainer([{ content: 'postgres', target: '/tmp/pg-password' }])
@@ -53,6 +65,8 @@ describe('encrypted backup image (PostgreSQL 18)', () => {
     await destination?.drop();
     await source?.drop();
     await postgres?.stop();
+    await restoredPostgres?.stop();
+    await network?.stop();
     if (previousAdminUrl !== undefined) process.env[ADMIN_URL_ENV] = previousAdminUrl;
     else delete process.env[ADMIN_URL_ENV];
   });
@@ -77,7 +91,7 @@ describe('encrypted backup image (PostgreSQL 18)', () => {
     // Only the restoring environment receives the private identity.
     await backup.copyContentToContainer([{ content: identity, target: '/tmp/restore-identity' }]);
     const restoredName = new URL(destination.adminUrl.reveal()).pathname.slice(1);
-    const restore = await backup.exec(['bash', '-c', 'set -o pipefail; export PGPASSWORD="$(cat /tmp/pg-password)"; age --decrypt -i /tmp/restore-identity "$1" | pg_restore --exit-on-error --username=postgres --dbname="$2"', 'bash', archive, restoredName]);
+    const restore = await backup.exec(['env', 'PGHOST=destination', 'bash', '-c', 'set -o pipefail; export PGPASSWORD="$(cat /tmp/pg-password)"; age --decrypt -i /tmp/restore-identity "$1" | pg_restore --exit-on-error --username=postgres --dbname="$2"', 'bash', archive, restoredName]);
     if (restore.exitCode !== 0) throw new Error(restore.output);
     await backup.exec(['rm', '/tmp/restore-identity']);
     expect(await queryAsAdmin(destination, 'SELECT v FROM aaa_snapshot')).toEqual(await queryAsAdmin(destination, 'SELECT v FROM zzz_snapshot'));
@@ -101,7 +115,7 @@ describe('encrypted backup image (PostgreSQL 18)', () => {
       await backup.exec(['ln', '-s', archive.slice(0, archive.lastIndexOf('/')), '/restore/archive'], { user: '0' });
       await backup.copyContentToContainer([{ content: identity, target: '/restore/identity' }]);
       const name = new URL(target.adminUrl.reveal()).pathname.slice(1);
-      const command = ['env', `PGDATABASE=${name}`, 'bash', './restore.sh'];
+      const command = ['env', 'PGHOST=destination', `PGDATABASE=${name}`, 'bash', './restore.sh'];
       const result = await backup.exec(command, { user: '0' });
       if (result.exitCode !== 0) throw new Error(result.output);
       expect(result.stdout).toContain('tenant isolation verified');
@@ -118,6 +132,35 @@ describe('encrypted backup image (PostgreSQL 18)', () => {
     const check = await backup.exec(['sh', '-c', 'printf corruption >> "$1"; cd "$(dirname "$1")"; sha256sum --check picket.dump.age.sha256', 'sh', archive]);
     expect(check.exitCode).not.toBe(0);
   });
+
+  if (sourceImage === 'postgres:18-alpine') it('restores a legacy pg_dump 18 archive using the PostgreSQL 19 recovery tools', async () => {
+    const target = await createTestDatabase({ migrate: false });
+    const dump = spawn('docker', ['exec', postgres.getId(), 'pg_dump', '--username=postgres', '--format=custom',
+      '--dbname=' + new URL(source.adminUrl.reveal()).pathname.slice(1)]);
+    const encrypt = spawn('docker', ['exec', '-i', backup.getId(), 'sh', '-c',
+      'age --encrypt --recipients-file /tmp/recipients > /tmp/legacy.dump.age']);
+    const dumped = once(dump, 'close');
+    const encrypted = once(encrypt, 'close');
+    try {
+      // The old client's binary archive goes directly into encryption, never to a plaintext file.
+      await pipeline(dump.stdout, encrypt.stdin);
+      expect((await dumped)[0]).toBe(0);
+      expect((await encrypted)[0]).toBe(0);
+      await backup.copyContentToContainer([{ content: identity, target: '/tmp/legacy-identity' }]);
+      const restored = await backup.exec(['env', 'PGHOST=destination', 'bash', '-c',
+        'set -o pipefail; export PGPASSWORD="$(cat /tmp/pg-password)"; age --decrypt -i /tmp/legacy-identity /tmp/legacy.dump.age | pg_restore --exit-on-error --username=postgres --dbname="$1"',
+        'bash', new URL(target.adminUrl.reveal()).pathname.slice(1)]);
+      if (restored.exitCode !== 0) throw new Error(restored.output);
+      expect(await queryAsAdmin(target, 'SELECT count(*)::int AS n FROM guild_settings')).toEqual([{ n: 2 }]);
+      expect(await target.handle.db.selectFrom('guild_settings').selectAll().execute()).toEqual([]);
+      expect(await queryAsAdmin(target, "SELECT relrowsecurity,relforcerowsecurity,pg_get_userbyid(relowner) AS owner FROM pg_class WHERE relname='guild_settings'"))
+        .toEqual([{ relrowsecurity: true, relforcerowsecurity: true, owner: MIGRATOR_ROLE }]);
+    } finally {
+      dump.kill(); encrypt.kill();
+      await backup.exec(['rm', '-f', '/tmp/legacy-identity', '/tmp/legacy.dump.age']);
+      await target.drop();
+    }
+  }, 20_000);
 
   it('rejects an application-role dump instead of silently omitting servers protected by RLS', async () => {
     const dump = await backup.exec(['env', 'PGPASSWORD=picket_app_test', 'pg_dump', '--username=picket_app', '--table=guild_settings']);

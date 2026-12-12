@@ -35,7 +35,8 @@ function withDatabase(url: string, database: string, credentials?: { user: strin
 /** Migrated disposable database, accessed by a non-owner role (therefore subject to RLS). */
 export async function createTestDatabase(options: { readonly migrate?: boolean } = {}): Promise<TestDatabase> {
   const name = `picket_test_${randomBytes(6).toString('hex')}`;
-  const admin = new Client({ connectionString: adminUrl() });
+  const clusterAdminUrl = adminUrl();
+  const admin = new Client({ connectionString: clusterAdminUrl });
   await admin.connect();
   try {
     await admin.query(`CREATE DATABASE ${name} OWNER ${MIGRATOR_ROLE}`);
@@ -43,13 +44,13 @@ export async function createTestDatabase(options: { readonly migrate?: boolean }
     await admin.end();
   }
 
-  const superuserUrl = new Secret(withDatabase(adminUrl(), name));
+  const superuserUrl = new Secret(withDatabase(clusterAdminUrl, name));
   const migratorUrl = new Secret(
-    withDatabase(adminUrl(), name, { user: MIGRATOR_ROLE, password: MIGRATOR_PASSWORD }),
+    withDatabase(clusterAdminUrl, name, { user: MIGRATOR_ROLE, password: MIGRATOR_PASSWORD }),
   );
   if (options.migrate !== false) await migrate({ connectionString: migratorUrl, appRole: APP_ROLE });
 
-  const appUrl = new Secret(withDatabase(adminUrl(), name, { user: APP_ROLE, password: APP_PASSWORD }));
+  const appUrl = new Secret(withDatabase(clusterAdminUrl, name, { user: APP_ROLE, password: APP_PASSWORD }));
   const handle = createDatabase({ connectionString: appUrl, maxConnections: 4 });
 
   return {
@@ -59,7 +60,7 @@ export async function createTestDatabase(options: { readonly migrate?: boolean }
     appUrl,
     async drop() {
       await handle.close();
-      const cleanup = new Client({ connectionString: adminUrl() });
+      const cleanup = new Client({ connectionString: clusterAdminUrl });
       await cleanup.connect();
       try {
         await cleanup.query(`DROP DATABASE IF EXISTS ${name} WITH (FORCE)`);

@@ -38,7 +38,7 @@ describe('deployment backups', () => {
       '#!/bin/bash', 'printf "%s\\n" "$*" >> "$TEST_CALLS"',
       'printf "%s:%s\\n" "$PICKET_BACKUP_UID" "$PICKET_BACKUP_GID" >> "$TEST_IDENTITIES"', 'case "$*" in',
       '  "compose exec -T picket node -p "*) printf "%s" "${TEST_RUNNING_IMAGE:-}" ;;',
-      '  "compose run --rm -T backup "*) exec "$TEST_RUNNER" "${@: -1}" ;;',
+      '  "compose run --rm -T backup "*|"compose run --rm -T --no-deps backup "*) exec "$TEST_RUNNER" "${@: -1}" ;;',
       '  *) exit 0 ;;', 'esac', '',
     ].join('\n'), { mode: 0o755 });
     env = { ...process.env, PATH: bin + ':' + process.env.PATH, TEST_CALLS: join(directory, 'calls'), TEST_IDENTITIES: join(directory, 'identities'), TEST_RUNNER: join(deploy, 'backup', 'run.sh'), BACKUP_DIR: backups, BACKUP_RECIPIENTS_FILE: join(deploy, 'recipients'), POSTGRES_PASSWORD_FILE: join(deploy, 'password'), PGDATABASE: 'picket', PICKET_BACKUP_UID: '9999', PICKET_BACKUP_GID: '9999' };
@@ -66,6 +66,12 @@ describe('deployment backups', () => {
     expect(names[0]).not.toContain('.partial');
     await execute('sha256sum', ['--check', 'picket.dump.age.sha256'], { cwd: snapshot });
     expect(await readFile(join(snapshot, 'manifest.txt'), 'utf8')).toContain('reason=pre-migration');
+  });
+
+  it('backs up the running source before migration without starting updated Compose dependencies', async () => {
+    await run('backup.sh', 'pre-migration');
+    expect(await calls()).toContain('compose run --rm -T --no-deps backup pre-migration');
+    expect((await calls()).some(call => call.startsWith('compose up '))).toBe(false);
   });
 
   it.each([
