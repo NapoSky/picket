@@ -78,6 +78,7 @@ function sidebar(lang: Lang): DefaultTheme.Sidebar {
       items: [
         { text: s.sections.contributing[0], link: `${prefix}/contributing/translating` },
         { text: s.sections.contributing[1], link: `${prefix}/contributing/architecture` },
+        { text: lang === 'fr' ? 'Instance officielle (mainteneurs)' : 'Official instance (maintainers)', link: `${prefix}/contributing/official-instance` },
       ],
     },
     {

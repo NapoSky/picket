@@ -12,6 +12,10 @@ Camp and are not covered by this license; PICKET is not affiliated with Siege Ca
 PICKET runs as a single container image in several identical replicas, backed by PostgreSQL. The `deploy/` directory
 contains everything needed for a Docker Compose host, Traefik included.
 
+This guide runs your own Discord application on your own host, using the public PICKET image. No GitHub account,
+fork or GitHub Actions configuration is required. Choose your deployment directory and the Linux account that owns
+it; use that account for the commands below. Volume encryption is optional and requires separate root operations.
+
 ## Requirements
 
 - A Linux host with Docker, Docker Compose v2 and [BuildKit](https://docs.docker.com/build/buildkit/) enabled to build
@@ -31,7 +35,10 @@ In the [Developer Portal](https://discord.com/developers/applications), create a
 
 ## 2. Prepare the host
 
-Copy the entire `deploy/` directory to the server, including `backup/`, then change into that directory:
+Download **Source code (tar.gz)** from [release 2.0.0](https://github.com/NapoSky/picket/releases/tag/2.0.0),
+extract it and copy its entire `deploy/` directory to your chosen server location, including `backup/`.
+Then change into that directory. In the `.env` copied below, set `PICKET_IMAGE` to the full public reference in
+[First start](#_4-first-start), replacing the `OWNER` example; fill in your own domain and Discord identifiers.
 
 ```sh
 ./init-secrets.sh                 # prepares PostgreSQL secrets and backup keys
@@ -94,8 +101,11 @@ The volume key in `/etc/picket/<project>/` and the private age identity used for
 ## 4. First start
 
 ```sh
-./rollout.sh ghcr.io/<owner>/picket@sha256:<digest>
+./rollout.sh ghcr.io/naposky/picket@sha256:5191b44e715f40c31c47e910317d58ca646995b7f2e0a66b4e394189dc667c5c
 ```
+
+This is the public image for PICKET 2.0.0. Its `sha256:…` digest identifies the exact image contents; no additional
+reference file is needed. If you build your own image, use its full immutable GHCR reference instead.
 
 The script locks the deployment, pulls the image, builds the backup image and starts PostgreSQL and Traefik. It then
 requires a verified encrypted backup **before** migrations, replaces the replicas, starts the daily backup service
@@ -149,26 +159,9 @@ Use a dedicated host name for the interactions endpoint. Make sure **no challeng
 `POST /interactions`: Discord must reach PICKET with the request body unchanged, otherwise the signature check fails
 and Discord refuses the endpoint.
 
-## Updates from GitHub Actions
+## Optional automation
 
-The repository ships a workflow that builds the image, pushes it to GitHub Container Registry and rolls it out over SSH.
-
-1. Create a dedicated key pair and allow it on the server with a **forced command**, in `~/.ssh/authorized_keys`:
-
-   ```text
-   command="/opt/picket/deploy/ssh-entrypoint.sh",no-pty,no-port-forwarding,no-agent-forwarding,no-X11-forwarding ssh-ed25519 AAAA… picket-deploy
-   ```
-
-   The key can do nothing but deploy an image referenced by its digest (`ghcr.io/<owner>/<image>@sha256:…`).
-
-2. Create a GitHub environment named `production`, with required reviewers if you want a manual approval, and add the
-   secrets `DEPLOY_HOST`, `DEPLOY_USER`, `DEPLOY_SSH_KEY` and `DEPLOY_KNOWN_HOSTS` (the server's pinned host key, so the
-   connection never trusts an unknown host).
-3. Nothing to configure for the registry: the workflow sends the job's temporary token (read access to packages) to the
-   server, which uses it for the pull and logs out right after. No personal token is ever stored on the server. For a
-   manual `./rollout.sh`, make the package public or run `docker login ghcr.io` yourself first.
-
-The deployment only runs after the CI succeeded on `main`, never from a pull request.
+The rollout commands above are sufficient to update your instance. If you choose to automate, use your own scheduler or CI. The repository workflow and official instance access are documented separately for its [maintainers](../contributing/official-instance).
 
 ## How updates stay invisible
 

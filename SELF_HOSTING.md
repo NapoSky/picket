@@ -8,7 +8,8 @@ feature overview, see the [README](README.md).
 PICKET ships as one container image, run as several identical replicas on top of PostgreSQL. The [`deploy/`](deploy)
 directory contains a Docker Compose stack with Traefik (HTTPS on port 443 only, certificates through the Cloudflare DNS
 challenge), zero-downtime updates with `docker-rollout`, and encrypted PostgreSQL backups. The repository also ships a
-GitHub Actions workflow that deploys images by digest over a restricted SSH key.
+GitHub Actions workflow used by the official instance; it is not required for self-hosting.
+Use the manual rollout commands in the installation guide for your own instance.
 
 Start with the [installation guide](https://docs.picket-foxhole.com/self-hosting/install) and the
 [configuration reference](https://docs.picket-foxhole.com/self-hosting/configuration). They cover host requirements,

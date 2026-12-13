@@ -4,16 +4,13 @@ Voici l'ordre complet pour une installation existante : transition PostgreSQL 18
 des volumes. Un rollout applicatif ordinaire ne réalise pas ces migrations. Une installation neuve suit
 [Installation](./install) ; le chiffrement reste un choix explicite de l'opérateur.
 
-Utiliser la [release 2.0.0](https://github.com/NapoSky/picket/releases/tag/2.0.0) et ses fichiers de déploiement, sans
-mélanger plusieurs versions. Son `image-reference.txt` donne l'image applicative immuable testée. Les exemples
-utilisent `picket`, `picket-deploy` et `/opt/picket/deploy` ; adapter ces valeurs de façon cohérente pour un fork.
+Utiliser les fichiers de la [release 2.0.0](https://github.com/NapoSky/picket/releases/tag/2.0.0), sans mélanger les versions. Ce parcours est manuel : aucun workflow, compte GitHub ou fork n’est requis. Exécuter les commandes sur votre serveur, depuis votre dossier `deploy/` existant, avec son compte propriétaire sauf mention root. Conserver le nom de projet Compose actuel.
 
-## 1. Relever l'existant et suspendre Deploy
+## 1. Relever l'existant
 
 Sur le serveur, avec le compte de déploiement :
 
 ```sh
-cd /opt/picket/deploy
 docker compose ps
 docker compose exec -T postgres psql -U postgres -d picket -c 'SHOW server_version;'
 docker inspect "$(docker compose ps -q postgres)" --format '{{range .Mounts}}{{if eq .Destination "/var/lib/postgresql"}}{{.Name}}{{end}}{{end}}'
@@ -25,45 +22,29 @@ dossier privé de reprise. Préserver `.env`, `secrets/`, la configuration de ch
 fichiers de déploiement. Garder une sauvegarde récupérable hors hôte ; le backup SQL exclut l'historique Stats et
 ne remplace pas un transfert planifié complet.
 
-Suspendre le workflow GitHub Deploy dans Actions avant de copier ou changer l'infrastructure. Avec GitHub CLI,
-depuis le poste d'administration :
-
-```sh
-gh workflow disable deploy.yml --repo NapoSky/picket
-```
-
-Pour un fork, utiliser son dépôt. Garder le déploiement automatique suspendu jusqu'aux contrôles fonctionnels.
+Si vous avez configuré un outil de mise à jour automatique (CI, cron ou autre), le suspendre pendant la migration, jusqu’à la validation fonctionnelle. Sinon, aucune action supplémentaire.
 
 ## 2. Copier tout le déploiement 2.0.0
 
-Depuis le poste local, télécharger les fichiers de la release dans un dossier de travail vide :
+Depuis votre dossier `deploy/` sur le serveur, télécharger l’archive publique dans un répertoire temporaire, vérifier sa somme SHA-256, puis extraire les scripts dans le dossier courant :
 
 ```sh
-mkdir picket-2.0.0
-cd picket-2.0.0
-for asset in picket-deploy-2.0.0.tar.gz image-reference.txt SHA256SUMS; do
-  curl --fail --location --output "$asset" "https://github.com/NapoSky/picket/releases/download/2.0.0/$asset"
-done
-sha256sum --check SHA256SUMS
-tar -xzf picket-deploy-2.0.0.tar.gz
-rsync -av --exclude='.env' --exclude='secrets/' --exclude='compose.encrypted.yml' --exclude='.rollout.lock' \
-  deploy/ picket-deploy@picket-server:/opt/picket/deploy/
+(
+  set -eu
+  update_dir="$(mktemp -d)"
+  for asset in picket-deploy-2.0.0.tar.gz SHA256SUMS; do
+    curl --fail --location --output "$update_dir/$asset" "https://github.com/NapoSky/picket/releases/download/2.0.0/$asset"
+  done
+  (cd "$update_dir" && sha256sum --check --ignore-missing SHA256SUMS)
+  tar -xzf "$update_dir/picket-deploy-2.0.0.tar.gz" --strip-components=1 --no-same-owner
+)
 ```
 
-Cela inclut `backup/`, `postgres/`, le monitoring et `volume-guard/` ; un rollout de l'image ne met pas ces fichiers
-de l'hôte à jour. Utiliser l'hôte SSH réel. Si root corrige ensuite les propriétaires, limiter la commande à `deploy/` :
+`update_dir` est créé par cette commande uniquement pour le téléchargement. `--ignore-missing` vérifie l’archive téléchargée sans demander les autres pièces jointes de la release. L’archive contient les scripts, `backup/`, `postgres/`, le monitoring et `volume-guard/` ; elle ne contient ni `.env`, ni `secrets/`, ni override de chiffrement généré. Un rollout de l’image ne met pas ces fichiers de l’hôte à jour.
+
+Conserver les propriétaires existants. Si une correction est nécessaire, la limiter au dossier `deploy/` avec votre propre compte ; le fichier LUKS voisin et `/etc/picket/<projet>/` doivent rester root. Ne pas changer le volume PostgreSQL avant son transfert. Toujours depuis ce dossier :
 
 ```sh
-chown -R picket-deploy:picket-deploy /opt/picket/deploy
-```
-
-Le fichier LUKS voisin et `/etc/picket/<projet>/` restent root. Ne pas écraser la `.env` de production avec une copie
-locale, retirer les fichiers générés de chiffrement ou changer le volume PostgreSQL avant le transfert.
-
-Sur le serveur, avec le compte de déploiement :
-
-```sh
-cd /opt/picket/deploy
 ./init-secrets.sh
 docker compose build backup
 ```
@@ -97,10 +78,11 @@ if [ -f secrets/encrypted_volumes_active ]; then
 fi
 docker compose up -d --wait --no-recreate postgres
 docker compose up -d --wait --no-deps traefik
-./rollout.sh ghcr.io/naposky/picket@sha256:REMPLACER_PAR_LE_DIGEST_DE_LA_RELEASE
+./rollout.sh ghcr.io/naposky/picket@sha256:5191b44e715f40c31c47e910317d58ca646995b7f2e0a66b4e394189dc667c5c
 ```
 
-Utiliser la référence complète de `image-reference.txt` pour la dernière commande, ou l'image testée du fork.
+La commande contient la référence exacte de l’image publique 2.0.0 : `sha256:…` identifie son contenu immuable.
+Pour une image personnalisée, remplacer la référence entière par celle que vous avez testée.
 Le rollout exige une sauvegarde vérifiée avant les migrations SQL, remplace les deux services applicatifs, puis
 met à jour et redémarre le monitoring activé. Il conserve le conteneur PostgreSQL existant. Les modifications
 de la base et du proxy restent des opérations explicites de maintenance ; recopier Compose ne les applique pas.
@@ -112,16 +94,9 @@ Pour adopter le chiffrement, suivre maintenant [Volumes chiffrés](./encrypted-v
 stable. Le guide couvre préparation, copie à froid, vérification des cibles, retrait des sources et déverrouillage
 automatique. Une instance déjà chiffrée ne répète pas `init` ou `migrate` pour une mise à jour applicative.
 
-## 6. Réactiver le déploiement automatique
+## 6. Reprendre les mises à jour habituelles
 
-Après validation et l'éventuelle finalisation du chiffrement, depuis le poste d'administration :
-
-```sh
-gh workflow enable deploy.yml --repo NapoSky/picket
-```
-
-Vérifier le prochain Deploy : sauvegarde validée, aucune migration SQL inattendue, applications saines et aucune
-recréation de PostgreSQL. Une instance chiffrée doit passer le contrôle strict des volumes avant le déploiement.
+Si vous aviez suspendu votre propre automatisation, la réactiver après validation et finalisation du chiffrement, si choisi. Une installation manuelle continue avec `./rollout.sh <référence-complète>`. Vérifier au prochain rollout : sauvegarde validée, aucune migration SQL inattendue, applications saines et aucune recréation de PostgreSQL. Une instance chiffrée doit passer le contrôle strict des volumes.
 
 ## Limite du retour arrière
 

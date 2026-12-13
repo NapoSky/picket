@@ -13,6 +13,11 @@ Voir les fichiers `LICENSE` et `NOTICE`.
 PICKET tourne comme une seule image de conteneur en plusieurs réplicas identiques, adossée à PostgreSQL. Le dossier
 `deploy/` contient tout ce qu'il faut pour un hôte Docker Compose, Traefik compris.
 
+Ce guide utilise votre propre application Discord, votre serveur et l’image publique PICKET. Aucun compte GitHub,
+fork ou paramétrage GitHub Actions n’est requis. Choisissez votre dossier de déploiement et le compte Linux qui
+en sera propriétaire ; utilisez ce compte pour les commandes ci-dessous. Le chiffrement des volumes est facultatif
+et demande des opérations root distinctes.
+
 ## Prérequis
 
 - Un hôte Linux avec Docker, Docker Compose v2 et [BuildKit](https://docs.docker.com/build/buildkit/) activé pour construire
@@ -32,7 +37,10 @@ Dans le [Developer Portal](https://discord.com/developers/applications), créez 
 
 ## 2. Préparer l'hôte
 
-Copiez tout le dossier `deploy/` sur le serveur, y compris `backup/`, puis placez-vous dans ce dossier :
+Téléchargez **Source code (tar.gz)** depuis la [release 2.0.0](https://github.com/NapoSky/picket/releases/tag/2.0.0),
+extrayez l’archive et copiez tout son dossier `deploy/` à l’emplacement choisi sur votre serveur, y compris `backup/`.
+Placez-vous dans ce dossier. Dans la `.env` copiée ci-dessous, renseignez `PICKET_IMAGE` avec la référence publique
+complète du [premier démarrage](#_4-premier-demarrage), à la place de l’exemple `OWNER`, puis vos domaines et identifiants Discord.
 
 ```sh
 ./init-secrets.sh                 # prépare les secrets PostgreSQL et les clés de sauvegarde
@@ -97,8 +105,11 @@ La clé de volume dans `/etc/picket/<projet>/` et l’identité age du SQL ont d
 ## 4. Premier démarrage
 
 ```sh
-./rollout.sh ghcr.io/<propriétaire>/picket@sha256:<condensat>
+./rollout.sh ghcr.io/naposky/picket@sha256:5191b44e715f40c31c47e910317d58ca646995b7f2e0a66b4e394189dc667c5c
 ```
+
+C’est l’image publique de PICKET 2.0.0. Son digest `sha256:…` identifie le contenu exact de l’image ; aucun fichier
+de référence supplémentaire n’est nécessaire. Pour votre propre image, utilisez sa référence GHCR immuable complète.
 
 Le script verrouille le déploiement, récupère l’image, construit l’image de sauvegarde et démarre PostgreSQL et Traefik.
 Il exige ensuite une sauvegarde chiffrée vérifiée **avant** les migrations, remplace les réplicas, démarre le service de
@@ -154,28 +165,9 @@ Utilisez un nom d'hôte dédié au point d'accès des interactions. Vérifiez qu
 règle WAF** ne répond à `POST /interactions` : Discord doit joindre PICKET avec le corps de la requête inchangé, sinon la
 vérification de signature échoue et Discord refuse le point d'accès.
 
-## Mises à jour depuis GitHub Actions
+## Automatisation facultative
 
-Le dépôt fournit un workflow qui construit l'image, la pousse sur GitHub Container Registry et la déploie par SSH.
-
-1. Créez une paire de clés dédiée et autorisez-la sur le serveur avec une **commande forcée**, dans
-   `~/.ssh/authorized_keys` :
-
-   ```text
-   command="/opt/picket/deploy/ssh-entrypoint.sh",no-pty,no-port-forwarding,no-agent-forwarding,no-X11-forwarding ssh-ed25519 AAAA… picket-deploy
-   ```
-
-   La clé ne peut rien faire d'autre que déployer une image référencée par son condensat
-   (`ghcr.io/<propriétaire>/<image>@sha256:…`).
-
-2. Créez un environnement GitHub nommé `production`, avec des relecteurs obligatoires si vous voulez une validation
-   manuelle, et ajoutez les secrets `DEPLOY_HOST`, `DEPLOY_USER`, `DEPLOY_SSH_KEY` et `DEPLOY_KNOWN_HOSTS` (la clé d'hôte
-   du serveur, épinglée, pour que la connexion ne fasse jamais confiance à un hôte inconnu).
-3. Rien à configurer pour le registre : le workflow envoie au serveur le jeton temporaire du job (lecture des paquets), qui
-   s'en sert pour télécharger l'image puis se déconnecte aussitôt. Aucun jeton personnel n'est stocké sur le serveur. Pour un
-   `./rollout.sh` manuel, rendez le paquet public ou lancez vous-même `docker login ghcr.io` avant.
-
-Le déploiement ne s'exécute qu'après une CI réussie sur `main`, jamais depuis une pull request.
+Les commandes de rollout ci-dessus suffisent pour mettre à jour votre instance. Si vous choisissez d’automatiser, utilisez votre propre ordonnanceur ou CI. Le workflow du dépôt et les accès de l’instance officielle sont documentés séparément pour ses [mainteneurs](../contributing/official-instance).
 
 ## Pourquoi les mises à jour passent inaperçues
 

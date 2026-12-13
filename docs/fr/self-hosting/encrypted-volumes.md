@@ -6,13 +6,12 @@ les autres projets. Les logs de l'hôte et les secrets montés depuis le déploi
 
 ## Emplacements et clés {#emplacements-et-cles}
 
-Les exemples utilisent le compte `picket-deploy`, le projet `picket` et `/opt/picket/deploy`.
-Conserver le même nom de projet et les mêmes chemins absolus pendant la migration ou la reprise.
+Exécuter les commandes depuis **votre dossier `deploy/`**, avec son compte propriétaire, sauf mention root. Le projet Compose vaut `picket` par défaut dans les fichiers fournis ; si votre installation utilise un autre nom, le conserver et remplacer `picket` dans les chemins et noms de service ci-dessous. `<parent-de-deploy>` désigne le dossier qui contient votre dossier `deploy/`, quel que soit son emplacement.
 
 | Emplacement | Propriétaire / mode | Usage |
 | --- | --- | --- |
-| `/opt/picket/deploy/` | Compte de déploiement | Scripts versionnés, `.env`, `secrets/` et `compose.encrypted.yml` généré |
-| `/opt/picket/encrypted-volumes/` | root / `700` | Fichier de stockage `picket.luks`, root / `600` |
+| `deploy/` | Compte de déploiement | Scripts versionnés, `.env`, `secrets/` et `compose.encrypted.yml` généré |
+| `<parent-de-deploy>/encrypted-volumes/` | root / `700` | Fichier de stockage `picket.luks`, root / `600` |
 | `/etc/picket/picket/` | root / `700` | État privé et matériel de déverrouillage, hors synchronisation du déploiement |
 | `/etc/picket/picket/volume.key` | root / `600` | Clé de déverrouillage automatique, conservée sur le serveur |
 | `/etc/picket/picket/luks-header.backup` | root / `600` | Copie de récupération de l'en-tête LUKS, sans les données des volumes |
@@ -25,14 +24,7 @@ Conserver le même nom de projet et les mêmes chemins absolus pendant la migrat
 Inversement, `volume.key` ne déchiffre pas les archives SQL. Conserver des copies de récupération des clés hors
 du serveur. Une clé et un en-tête seuls ne permettent pas de récupérer un fichier `.luks` perdu.
 
-Le dossier privé est hors de `deploy/` pour que les synchronisations et corrections ordinaires des propriétaires
-ne modifient pas ses fichiers. Après copie des scripts, limiter les corrections à `deploy/` :
-
-```sh
-chown -R picket-deploy:picket-deploy /opt/picket/deploy
-```
-
-Ne pas changer récursivement les propriétaires de tout `/opt/picket` : le fichier chiffré voisin doit rester root.
+La séparation est volontaire : `deploy/` appartient à votre compte de déploiement, tandis que `/etc/picket/<projet>/` contient les fichiers réservés à root. Elle protège les clés et l’état contre les synchronisations et corrections ordinaires des propriétaires. Si une correction est nécessaire, la limiter à `deploy/` avec votre compte réel. Ne pas changer récursivement les propriétaires du dossier parent : le fichier chiffré voisin doit rester root.
 
 ## 1. Préparer une installation existante
 
@@ -40,7 +32,7 @@ Terminer d'abord la [migration de version](./migration), PostgreSQL 19 compris, 
 Le helper migre une installation **déjà en service** : exactement une réplique stable du bot, une base démarrée et
 le schéma Stats existant. Une installation neuve doit donc terminer son premier déploiement avant cette procédure.
 
-Suspendre les déploiements automatiques pendant la maintenance. Copier tout `deploy/`, y compris `volume-guard/`
+Si vous avez configuré des mises à jour automatiques, les suspendre pendant la maintenance. Copier tout `deploy/`, y compris `volume-guard/`
 et `backup/`, en préservant `.env`, `secrets/` et l'éventuel `compose.encrypted.yml` généré. Conserver le compte de
 déploiement pour les rollouts et sauvegardes ; utiliser une session administrateur/root distincte pour le stockage.
 Le compte de déploiement n'a pas besoin de droits sudo.
@@ -54,7 +46,6 @@ choisir une capacité supérieure.
 Avec le compte de déploiement :
 
 ```sh
-cd /opt/picket/deploy
 python3 ./encrypted-volumes.py plan
 docker compose ps
 ./backup.sh pre-migration
@@ -65,10 +56,10 @@ configuration ; elle exclut l'historique Stats. La migration des volumes conserv
 
 ## 2. Préparer sans arrêter PICKET
 
-Dans une session administrateur/root (`sudo -i` depuis un administrateur autorisé, si nécessaire) :
+Dans une session administrateur/root (`sudo -i` depuis un administrateur autorisé, si nécessaire),
+se placer dans le même dossier `deploy/` avec son chemin absolu réel avant de lancer :
 
 ```sh
-cd /opt/picket/deploy
 python3 ./encrypted-volumes.py init
 python3 ./encrypted-volumes.py status
 ```
@@ -118,14 +109,20 @@ python3 ./encrypted-volumes.py finalize
 python3 ./encrypted-volumes.py status
 systemctl is-enabled picket-volumes-picket.service
 systemctl is-active picket-volumes-picket.service
-runuser -u picket-deploy -- python3 ./security-check.py --require
+```
+
+Puis revenir au compte propriétaire de `deploy/`, dans ce même dossier, et vérifier les accès du compte qui
+effectuera les rollouts :
+
+```sh
+python3 ./security-check.py --require
 ```
 
 Résultats attendus : `finalized`, `enabled`, `active` et un contrôle réussi de chaque volume configuré. La finalisation
 vérifie les options réelles des cibles et toutes les références des sources **avant** leur suppression, puis active
 le contrôle strict des déploiements. En cas d'arrêt, inspecter l'état et l'inventaire ; ne pas supposer l'opération finie.
 
-Réactiver les déploiements automatiques et vérifier un rollout ordinaire. Le contrôle doit passer, les gardes être
+Réactiver vos mises à jour automatiques uniquement si vous en aviez configuré, puis vérifier un rollout ordinaire. Le contrôle doit passer, les gardes être
 actualisés et PostgreSQL rester en service. Préserver l'override généré et les deux marqueurs présents dans `secrets/`.
 
 ## Redémarrage et reprise

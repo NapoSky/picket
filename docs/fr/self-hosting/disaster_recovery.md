@@ -1,8 +1,10 @@
 # Reprise après sinistre — PICKET 2.0.0
 
-Suspendre Deploy d'abord. Utiliser les fichiers correspondant à la sauvegarde, le même projet Compose et le
+Si vous avez configuré des mises à jour automatiques, les suspendre d’abord. Utiliser les fichiers correspondant à la sauvegarde, le même projet Compose et le
 **digest immuable compatible** enregistré. La [migration de version](./migration) traite les mises à jour d'une
 installation disponible. Tag de release, archive SQL et fichier LUKS sont des éléments de reprise distincts.
+
+Exécuter les commandes depuis **votre dossier `deploy/`**, avec son compte propriétaire sauf mention root. Les exemples de stockage utilisent le projet Compose par défaut `picket`. Pour un autre projet, adapter les chemins `/etc/picket/picket/`, `/run/picket-volumes/picket/` et le nom du service systemd à son nom réel. `<parent-de-deploy>` désigne le dossier contenant votre `deploy/`. Aucun workflow GitHub n’est requis.
 
 ## Choisir le parcours
 
@@ -18,7 +20,7 @@ pour le redémarrage automatique. Aucune ne remplace l'autre. Voir les [emplacem
 
 ## Hôte chiffré existant
 
-En root, depuis `/opt/picket/deploy` :
+En root, se placer dans votre dossier `deploy/`, puis :
 
 ```sh
 python3 ./encrypted-volumes.py status
@@ -39,7 +41,7 @@ Conserver cet ensemble dans un emplacement protégé hors hôte :
 | Élément | Rôle |
 | --- | --- |
 | Tout deploy, avec .env, secrets, override généré et marqueurs | Configuration cohérente |
-| `/opt/picket/encrypted-volumes/picket.luks` | Données complètes chiffrées |
+| `<parent-de-deploy>/encrypted-volumes/picket.luks` | Données complètes chiffrées |
 | Tout `/etc/picket/picket/`, avec clé, état, en-tête et garde exécutable | Identité et métadonnées du stockage |
 | Digest en service, UID/GID, projet et release/révision du déploiement | Reconstruction compatible |
 
@@ -47,24 +49,28 @@ Protéger les fichiers privés : ils contiennent les clés. Une copie complète 
 du SQL quotidien. Garder ces copies opérationnelles temporaires, tenir compte des effacements et des dates originales,
 puis les retirer après leur usage. La rotation SQL ne gère pas ces copies complètes.
 
-Exemple pour les chemins standards, dans une session Bash root, avec un coffre hors hôte **déjà monté et protégé**
-sur `/mnt/private-vault`. Le trap reprend PICKET même si la copie échoue ; ne pas utiliser un ensemble incomplet :
+Exemple dans une session Bash root, depuis votre dossier `deploy/`. `project` est votre nom de projet Compose (ici la valeur par défaut) ; `vault` est un emplacement hors hôte **déjà monté et protégé**, à remplacer par le vôtre. `recovery-info.txt` est créé par les commandes ci-dessous : il relève l’image en service, l’UID/GID, le projet et le chemin nécessaires à la reprise. Le trap reprend PICKET même si la copie échoue ; ne pas utiliser un ensemble incomplet.
 
 ```bash
 (
   set -euo pipefail
-  mountpoint -q /mnt/private-vault
-  recovery_dir="/mnt/private-vault/picket-$(date -u +%Y%m%dT%H%M%SZ)"
+  project=picket
+  vault=/mnt/private-vault
+  deploy_dir="$(pwd -P)"
+  mountpoint -q "$vault"
+  recovery_dir="$vault/$project-$(date -u +%Y%m%dT%H%M%SZ)"
   mkdir -m 700 "$recovery_dir"
-  cd /opt/picket/deploy
-  docker inspect "$(docker compose ps -q picket)" --format '{{.Config.Image}}' > "$recovery_dir/image-reference.txt"
-  stat -c '%u:%g' /opt/picket/deploy > "$recovery_dir/deployment-owner.txt"
-  trap 'systemctl start picket-volumes-picket.service' EXIT
-  systemctl stop picket-volumes-picket.service
-  cp -a /opt/picket/deploy "$recovery_dir/deploy"
-  cp -a /etc/picket/picket "$recovery_dir/private"
-  cp -a /opt/picket/encrypted-volumes/picket.luks "$recovery_dir/picket.luks"
-  (cd "$recovery_dir" && sha256sum picket.luks > picket.luks.sha256)
+  {
+    docker inspect "$(docker compose ps -q picket)" --format '{{.Config.Image}}'
+    stat -c 'deployment_uid_gid=%u:%g' .rollout.lock
+    printf 'project=%s\ndeploy_dir=%s\n' "$project" "$deploy_dir"
+  } > "$recovery_dir/recovery-info.txt"
+  trap 'systemctl start "picket-volumes-$project.service"' EXIT
+  systemctl stop "picket-volumes-$project.service"
+  cp -a "$deploy_dir" "$recovery_dir/deploy"
+  cp -a "/etc/picket/$project" "$recovery_dir/private"
+  cp -a "$(dirname "$deploy_dir")/encrypted-volumes/$project.luks" "$recovery_dir/$project.luks"
+  (cd "$recovery_dir" && sha256sum "$project.luks" > "$project.luks.sha256")
   touch "$recovery_dir/COMPLETE"
 )
 ```
@@ -76,22 +82,22 @@ migration initiale : utiliser **celui du conteneur en service relevé avec cette
 
 1. Installer Docker/Compose et les [prérequis du chiffrement](./encrypted-volumes). Recréer le compte avec l'UID/GID
    enregistré. Conserver les mêmes chemins absolus et le même projet Compose.
-2. Vérifier `COMPLETE` et le checksum `.luks`. Restaurer deploy dans `/opt/picket/deploy`, private dans `/etc/picket/picket`
-   et le fichier dans `/opt/picket/encrypted-volumes/picket.luks`. Préserver propriétaires et permissions : dossier
+2. Vérifier `COMPLETE` et le checksum `.luks`. Restaurer deploy dans votre dossier `deploy/`, private dans `/etc/picket/picket`
+   et le fichier dans `<parent-de-deploy>/encrypted-volumes/picket.luks`. Préserver propriétaires et permissions : dossier
    privé root/700, fichiers privés root/600, **garde exécutable root/755**, dossier de stockage root/700 et fichier root/600.
    Corriger le compte de déploiement uniquement dans `deploy/`.
 3. Conserver `.env`, override et marqueurs. L'état doit être `finalized`. Traiter effacements et temps écoulé avant
-   réouverture. Si le serveur change, actualiser DNS et secrets GitHub. Ne pas connecter un second bot tant que
+   réouverture. Si le serveur change, actualiser votre DNS et les accès de votre automatisation éventuelle. Ne pas connecter un second bot tant que
    l'ancien hôte sert encore la production.
 4. En root, reconstruire avec la référence complète enregistrée lors de la copie :
 
    ```sh
-   cd /opt/picket/deploy
    python3 ./encrypted-volumes.py recover --image ghcr.io/naposky/picket@sha256:REMPLACER_PAR_LE_DIGEST_ENREGISTRE
    python3 ./encrypted-volumes.py status
    systemctl is-active picket-volumes-picket.service
-   runuser -u picket-deploy -- python3 ./security-check.py --require
    ```
+
+Puis, depuis le même dossier avec le compte de déploiement, lancer `python3 ./security-check.py --require`.
 
 `recover` refuse un projet en service, des dossiers incomplets ou l'absence du cluster PostgreSQL 19. Il déverrouille
 le fichier, crée/vérifie les volumes bind, construit les outils de sauvegarde, actualise les gardes, contrôle le
@@ -116,7 +122,6 @@ Une instance déjà chiffrée et déverrouillée peut aussi recevoir du SQL si s
 Avec le compte de déploiement, écritures arrêtées et base cible **vide** :
 
 ```sh
-cd /opt/picket/deploy
 docker compose stop picket picket-stats backup
 ./restore.sh restore ../backups/DOSSIER_SNAPSHOT /chemin/vers/identite-age-privee
 ```
@@ -139,10 +144,12 @@ L'exercice utilise un réseau interne et une base temporaires, sans second bot n
 Il vérifie le résultat, enregistre `.last-restore-check` et supprime le projet isolé.
 
 Sur une instance chiffrée, fournir un parent temporaire **chiffré et accessible en écriture**.
-Le préparer en root sur le stockage déverrouillé :
+Le préparer en root depuis `deploy/`, sur le stockage déverrouillé. L’UID/GID est repris du verrou de
+déploiement existant, pour donner les accès à votre propre compte :
 
 ```sh
-install -d -m 700 -o picket-deploy -g picket-deploy /run/picket-volumes/picket/.restore-checks
+install -d -m 700 -o "$(stat -c %u .rollout.lock)" -g "$(stat -c %g .rollout.lock)" \
+  /run/picket-volumes/picket/.restore-checks
 ```
 
 Puis, avec le compte de déploiement :
@@ -160,7 +167,7 @@ n'est pas un volume applicatif permanent et ne change pas le self-hosting par d�
 ## Vérifier avant réouverture
 
 Contrôler `docker compose ps`, les Stats attendues selon le parcours, une commande Discord, le monitoring et
-`./backup.sh daily`. Réactiver ensuite Deploy. Le reboot complet de l'hôte reste un exercice distinct : le succès
+`./backup.sh daily`. Réactiver ensuite votre automatisation uniquement si vous en aviez configuré. Le reboot complet de l'hôte reste un exercice distinct : le succès
 du démarrage du service n'est pas présenté comme un test de reboot en production.
 
 Références : [sauvegarde physique PostgreSQL](https://www.postgresql.org/docs/19/backup-file.html),

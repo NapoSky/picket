@@ -12,7 +12,7 @@ The server, recovery stack and backup tools must use compatible versions. PICKET
 ## Prepare before maintenance
 
 1. Retain the current deployment files, application image digest and PostgreSQL 18 volume. Identify the actual volume with `docker inspect` before changing anything. If using a custom Compose project, set `COMPOSE_PROJECT_NAME` to that project name or explicitly set `POSTGRES_DATA_VOLUME` to its existing volume.
-2. Pause automatic deployments for the maintenance window. Preserve a copy of the old deployment directory before rsync. Check free disk space for the retained volume, a fresh volume and the encrypted archive.
+2. If you configured automatic updates, pause them for the maintenance window. Preserve a copy of the old deployment directory before rsync. Check free disk space for the retained volume, a fresh volume and the encrypted archive.
 3. Keep the private `age` identity outside permanent services. Verify an existing backup with `./restore.sh verify <snapshot-directory> <private-identity>` as a disaster-recovery fallback; this does not verify Stats preservation.
 
 ## Migrate during maintenance

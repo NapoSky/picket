@@ -12,7 +12,7 @@ Le serveur, la stack de restauration et les outils de sauvegarde doivent utilise
 ## Préparer la maintenance
 
 1. Conserver les fichiers de déploiement actuels, le digest de l'image applicative et le volume PostgreSQL 18. Identifier le volume réel avec `docker inspect` avant toute modification. Avec un projet Compose personnalisé, renseigner `COMPOSE_PROJECT_NAME` avec son nom ou définir explicitement `POSTGRES_DATA_VOLUME` sur son volume existant.
-2. Suspendre les déploiements automatiques pendant la maintenance. Conserver une copie de l'ancien dossier de déploiement avant le rsync. Vérifier l'espace disponible pour l'ancien volume, le nouveau et l'archive chiffrée.
+2. Si vous avez configuré des mises à jour automatiques, les suspendre pendant la maintenance. Conserver une copie de l'ancien dossier de déploiement avant le rsync. Vérifier l'espace disponible pour l'ancien volume, le nouveau et l'archive chiffrée.
 3. Garder l'identité privée `age` hors des services permanents. Vérifier une sauvegarde existante avec `./restore.sh verify <dossier-snapshot> <identite-privee>` comme recours après sinistre ; elle ne permet pas de vérifier la conservation des Stats.
 
 ## Migrer pendant la maintenance
@@ -74,7 +74,7 @@ Le serveur, la stack de restauration et les outils de sauvegarde doivent utilise
    docker compose start picket picket-stats backup
    ```
 
-7. Vérifier PostgreSQL 19, les nombres de lignes, **l'historique réel dans Stats**, les fonctions Discord, les cibles de monitoring et une nouvelle sauvegarde chiffrée. Garder Deploy suspendu jusqu’à la fin des autres étapes du guide global. Conserver temporairement les volumes de retour arrière ; retirer le conteneur et les copies de transfert après validation, selon les règles de rétention.
+7. Vérifier PostgreSQL 19, les nombres de lignes, **l'historique réel dans Stats**, les fonctions Discord, les cibles de monitoring et une nouvelle sauvegarde chiffrée. Garder votre automatisation éventuelle suspendue jusqu’à la fin des autres étapes du guide global. Conserver temporairement les volumes de retour arrière ; retirer le conteneur et les copies de transfert après validation, selon les règles de rétention.
 
 Les sauvegardes standard continuent à exclure les historiques Stats et les sessions du dashboard. Elles servent à la reprise après sinistre, pas à transporter les données d'une base encore disponible pendant une migration.
 
