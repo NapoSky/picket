@@ -120,6 +120,9 @@ referenced by any container.
 
 Migration adds `COMPOSE_FILE=compose.yml:compose.encrypted.yml` to the existing `.env`, preserving its other contents,
 owner and permissions. **Preserve `.env`, `secrets/` and generated `compose.encrypted.yml` during later rsyncs.**
+When correcting ownership after copying deployment files, restrict `chown` to the `deploy/` directory.
+The sibling `encrypted-volumes/` directory and its LUKS file must remain root-owned (modes `700` and `600`).
+Recursively changing ownership of the whole project directory makes the encryption checks refuse startup.
 The normal rollout includes this override for docker-rollout as well. A static entrypoint guard checks a regular
 storage witness and its identity before starting the original command, including shell-less images. Missing bind
 sources can become empty directories in Docker; their existence is not proof of unlocked storage. The guard blocks

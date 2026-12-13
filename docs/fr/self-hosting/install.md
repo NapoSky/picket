@@ -124,7 +124,10 @@ récupération se retirent séparément ; Docker refuse un volume encore référ
 
 La migration ajoute `COMPOSE_FILE=compose.yml:compose.encrypted.yml` dans `.env`, en préservant son autre contenu,
 son propriétaire et ses permissions. **Préserver `.env`, `secrets/` et le fichier généré `compose.encrypted.yml`
-lors des prochains rsync.** Le rollout inclut aussi cet override pour docker-rollout. Un garde de démarrage statique
+lors des prochains rsync.** Pour corriger les propriétaires après copie, limiter `chown` au dossier `deploy/`.
+Le dossier voisin `encrypted-volumes/` et son fichier LUKS doivent rester la propriété de root, avec les modes
+`700` et `600`. Un changement récursif sur tout le projet provoque un refus des contrôles de chiffrement.
+Le rollout inclut aussi cet override pour docker-rollout. Un garde de démarrage statique
 vérifie le fichier témoin et son identité avant la commande d'origine, y compris dans les images sans shell. Docker
 peut recréer une source bind absente en répertoire vide ; son existence ne prouve pas le déverrouillage. Le garde
 bloque ce démarrage à vide en préservant les commandes/utilisateurs initiaux. Il est compilé avec Docker à l'init ;

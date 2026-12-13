@@ -98,6 +98,16 @@ class Failures(unittest.TestCase):
         self.assertFalse(any(call.args and call.args[0]=='stop' for call in self.compose.call_args_list))
         self.assertEqual((self.base/'.env').read_text(),self.original)
 
+    def test_permission_error_identifies_file_owner_and_mode_without_reading_contents(self):
+        metadata=types.SimpleNamespace(st_mode=stat.S_IFREG|0o600,st_nlink=1,st_uid=1000)
+        with patch.object(Path,'lstat',return_value=metadata):
+            with self.assertRaisesRegex(module.VolumeError,r'picket\.luks: expected root uid=0 and mode 600; found uid=1000, mode=600'):
+                module.assert_regular(Path('/private/picket.luks'))
+        metadata.st_uid=0;metadata.st_mode=stat.S_IFREG|0o644
+        with patch.object(Path,'lstat',return_value=metadata):
+            with self.assertRaisesRegex(module.VolumeError,r'volume\.key: expected root uid=0 and mode 600; found uid=0, mode=644'):
+                module.assert_regular(Path('/private/volume.key'))
+
     def test_finalize_prechecks_every_reference_before_removing_any_volume(self):
         self.state.update(phase='migrated',sources=[{'old':'old-a','source':'/a'},{'old':'old-b','source':'/b'}])
         self.output.side_effect=lambda *args: 'old-a\nold-b' if args[:3]==('docker','volume','ls') else 'still-referenced'

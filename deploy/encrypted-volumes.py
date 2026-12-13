@@ -108,7 +108,8 @@ def assert_regular(path):
     if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
         raise VolumeError('encrypted storage/key must be a regular file, never a device or symlink')
     if info.st_uid != 0 or stat.S_IMODE(info.st_mode) != 0o600:
-        raise VolumeError('encrypted storage/key must be root-owned with mode 600')
+        raise VolumeError(f'{path.name}: expected root uid=0 and mode 600; '
+                          f'found uid={info.st_uid}, mode={stat.S_IMODE(info.st_mode):o}')
 
 
 def mapping(state):
