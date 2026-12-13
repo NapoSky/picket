@@ -98,6 +98,13 @@ elif a[:2] == ['volume', 'ls']:
     print('\n'.join(state['volumes']))
 elif a[:2] == ['volume', 'inspect']:
     print(json.dumps([state['volumes'][a[2]]]))
+elif a[:2] == ['volume', 'create']:
+    options={}
+    for index,value in enumerate(a):
+        if value=='--opt':
+            key,entry=a[index+1].split('=',1);options[key]=entry
+    state['volumes'].setdefault(a[-1],{'Driver':'local','Options':options,'Mountpoint':options['device']})
+    state_file.write_text(json.dumps(state));print(a[-1])
 elif a[:2] == ['volume', 'rm']:
     item = state['volumes'].pop(a[2])
     shutil.rmtree(item['Mountpoint'])

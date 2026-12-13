@@ -77,3 +77,25 @@ it('preserves PostgreSQL and pending files through PICKET-only regular-file volu
     await rm(directory,{recursive:true,force:true});
   }
 },240_000);
+
+it('rejects a real existing plaintext target and creates a missing target with verified Docker bind options', async () => {
+  const directory=await mkdtemp(join(tmpdir(),'picket-target-volume-'));
+  const project='pickettarget'+randomBytes(6).toString('hex'), name=project+'_enc_collision';
+  try {
+    await mkdir(join(directory,'collision'));
+    const state=JSON.stringify({project,mount:directory,sources:[{logical:'collision'}]});
+    const check='import json,runpy,sys; runpy.run_path(sys.argv[1])["target_volumes"](json.loads(sys.argv[2]),create=True)';
+    await execute('docker',['volume','create',name]);
+    await expect(execute('python3',['-c',check,resolve('deploy/encrypted-volumes.py'),state]))
+      .rejects.toMatchObject({stderr:expect.stringContaining('unexpected driver/options')});
+    expect(JSON.parse((await execute('docker',['volume','inspect',name])).stdout)[0].Options).toBeNull();
+    await execute('docker',['volume','rm',name]);
+    await execute('python3',['-c',check,resolve('deploy/encrypted-volumes.py'),state]);
+    expect(JSON.parse((await execute('docker',['volume','inspect',name])).stdout)[0]).toMatchObject({
+      Driver:'local',Options:{type:'none',o:'bind',device:join(directory,'collision')},
+    });
+  } finally {
+    await execute('docker',['volume','rm',name]).catch(()=>undefined);
+    await rm(directory,{recursive:true,force:true});
+  }
+},30_000);

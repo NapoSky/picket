@@ -118,6 +118,11 @@ start restores the original configuration/services; after writers start, new enc
 rolling back to an old copy. Unused legacy recovery volumes must be retired separately; Docker refuses volumes still
 referenced by any container.
 
+Migration inspects existing destination volumes before stopping services and explicitly creates and verifies
+each encrypted bind volume before starting containers. A matching name alone is insufficient: Docker can reuse
+an ordinary existing volume despite the requested bind options. Finalization verifies every destination again
+before removing any source volume.
+
 Migration adds `COMPOSE_FILE=compose.yml:compose.encrypted.yml` to the existing `.env`, preserving its other contents,
 owner and permissions. **Preserve `.env`, `secrets/` and generated `compose.encrypted.yml` during later rsyncs.**
 When correcting ownership after copying deployment files, restrict `chown` to the `deploy/` directory.

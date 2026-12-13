@@ -204,6 +204,27 @@ def build_guard():
         run('docker', 'rm', cid, allow_failure=True)
 
 
+def target_volumes(state, create=False, allow_missing=False):
+    if not state['sources']: return
+    existing = set(output('docker', 'volume', 'ls', '--format', '{{.Name}}').splitlines())
+    for row in state['sources']:
+        name = f'{state["project"]}_enc_{row["logical"].replace("-", "_")}'
+        options = {'type':'none', 'o':'bind', 'device':str(Path(state['mount']) / row['logical'])}
+        if name not in existing:
+            if create:
+                output('docker', 'volume', 'create', '--driver', 'local',
+                       '--label', f'com.docker.compose.project={state["project"]}',
+                       '--label', f'com.docker.compose.volume={row["logical"]}',
+                       '--opt', 'type=none', '--opt', 'o=bind', '--opt', f'device={options["device"]}', name)
+            elif allow_missing:
+                continue
+            else:
+                raise VolumeError(f'encrypted target volume missing: {name}')
+        volume = json_output('docker', 'volume', 'inspect', name)[0]
+        if volume['Driver'] != 'local' or volume.get('Options') != options:
+            raise VolumeError(f'encrypted target volume has unexpected driver/options: {name}; no source removed')
+
+
 def guarded_services(state, config):
     def arguments(value):
         if value is None: return []
@@ -379,6 +400,7 @@ def migrate(state):
     _, current = project_config()
     if {r['logical']: r['old'] for r in state['sources']} != {k: v['name'] for k, v in current.get('volumes', {}).items()}:
         raise VolumeError('source volume configuration changed since init; refusing a stale source map')
+    target_volumes(state, allow_missing=True)
     # Refuse shared volumes: other projects must not be stopped or copied live.
     for row in state['sources']:
         for cid in output('docker', 'ps', '-aq', '--filter', f'volume={row["old"]}').splitlines():
@@ -431,6 +453,9 @@ def migrate(state):
                 check = output('rsync', '-aHAXnc', '--numeric-ids', '--delete', '--itemize-changes', '--', row['source'] + '/', str(target) + '/', timeout=3600)
                 if check: raise VolumeError(f'copy verification failed for {row["logical"]}; source retained')
             row['new'] = f'{state["project"]}_enc_{row["logical"].replace("-", "_")}'
+        # Compose may reuse an existing ordinary volume despite different
+        # driver_opts. Create and inspect every target before starting services.
+        target_volumes(state, create=True)
         override = {'volumes': {row['logical']: {'name': row['new'], 'driver': 'local',
                     'driver_opts': {'type': 'none', 'o': 'bind', 'device': str(Path(state['mount']) / row['logical'])}}
                     for row in state['sources']}}
@@ -486,6 +511,7 @@ def finalize(state):
     if state['phase'] not in ('migrated', 'finalized'):
         raise VolumeError('verify the migrated service first; refusing source removal')
     unlock(state)
+    target_volumes(state)
     old = [row['old'] for row in state['sources'] if row['source']]
     existing = set(output('docker', 'volume', 'ls', '--format', '{{.Name}}').splitlines())
     for name in old:

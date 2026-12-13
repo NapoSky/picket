@@ -10,6 +10,8 @@ it.each([
   'test_image_change_is_rejected_before_backup_or_stopping_services',
   'test_backup_failure_leaves_running_sources_untouched',
   'test_permission_error_identifies_file_owner_and_mode_without_reading_contents',
+  'test_existing_plaintext_target_is_rejected_before_backup_and_writer_stop',
+  'test_finalize_preserves_sources_if_a_target_volume_is_plaintext',
   'test_finalize_prechecks_every_reference_before_removing_any_volume',
   'test_guard_keeps_image_defaults_explicit_entrypoints_and_custom_commands',
 ])('encrypted volume migration: %s',async(name)=>{

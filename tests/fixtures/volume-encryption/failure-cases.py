@@ -48,6 +48,7 @@ class Failures(unittest.TestCase):
         return ''
 
     def command_result(self,*args,**_kwargs):
+        if args[:3]==('docker','volume','ls'):return ''
         if args[:4]==('docker','inspect','--format','{{.Config.Image}}'):
             return 'ghcr.io/fixture/picket@sha256:'+'a'*64
         if args[:4]==('docker','inspect','--format','{{.Image}}'):return 'postgres-sha'
@@ -109,10 +110,29 @@ class Failures(unittest.TestCase):
                 module.assert_regular(Path('/private/volume.key'))
 
     def test_finalize_prechecks_every_reference_before_removing_any_volume(self):
-        self.state.update(phase='migrated',sources=[{'old':'old-a','source':'/a'},{'old':'old-b','source':'/b'}])
+        self.state.update(phase='migrated',sources=[{'logical':'a','old':'old-a','source':'/a'},{'logical':'b','old':'old-b','source':'/b'}])
         self.output.side_effect=lambda *args: 'old-a\nold-b' if args[:3]==('docker','volume','ls') else 'still-referenced'
-        with self.assertRaisesRegex(module.VolumeError,'still referenced'):
-            module.finalize(self.state)
+        with patch.object(module,'target_volumes'):
+            with self.assertRaisesRegex(module.VolumeError,'still referenced'):
+                module.finalize(self.state)
+        self.assertFalse(any(call.args[:3]==('docker','volume','rm') for call in self.output.call_args_list))
+
+    def test_existing_plaintext_target_is_rejected_before_backup_and_writer_stop(self):
+        self.state['sources']=[{'logical':'traefik-acme','old':'old','source':None}]
+        self.config['volumes']={'traefik-acme':{'name':'old'}}
+        self.output.side_effect=lambda *args,**kw:'picket_enc_traefik_acme' if args[:3]==('docker','volume','ls') else self.command_result(*args,**kw)
+        with patch.object(module,'json_output',return_value=[{'Driver':'local','Options':None}]):
+            with self.assertRaisesRegex(module.VolumeError,'unexpected driver/options'):
+                module.migrate(self.state)
+        self.run.assert_not_called()
+        self.assertFalse(any(call.args and call.args[0]=='stop' for call in self.compose.call_args_list))
+
+    def test_finalize_preserves_sources_if_a_target_volume_is_plaintext(self):
+        self.state.update(phase='migrated',sources=[{'logical':'traefik-acme','old':'old','source':'/old'}])
+        self.output.side_effect=lambda *args:'picket_enc_traefik_acme\nold'
+        with patch.object(module,'json_output',return_value=[{'Driver':'local','Options':None}]):
+            with self.assertRaisesRegex(module.VolumeError,'unexpected driver/options'):
+                module.finalize(self.state)
         self.assertFalse(any(call.args[:3]==('docker','volume','rm') for call in self.output.call_args_list))
 
     def test_guard_keeps_image_defaults_explicit_entrypoints_and_custom_commands(self):

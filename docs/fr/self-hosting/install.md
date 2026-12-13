@@ -123,7 +123,11 @@ les nouvelles données chiffrées sont conservées au lieu de revenir à une cop
 récupération se retirent séparément ; Docker refuse un volume encore référencé par un conteneur.
 
 La migration ajoute `COMPOSE_FILE=compose.yml:compose.encrypted.yml` dans `.env`, en préservant son autre contenu,
-son propriétaire et ses permissions. **Préserver `.env`, `secrets/` et le fichier généré `compose.encrypted.yml`
+son propriétaire et ses permissions. La migration vérifie les cibles existantes avant d'arrêter les services,
+puis crée explicitement chaque volume bind et contrôle ses options réelles avant de démarrer les conteneurs.
+Un nom identique ne suffit pas : Docker peut réutiliser un volume ordinaire malgré les options bind demandées.
+La finalisation revérifie toutes les cibles avant de supprimer la moindre source.
+**Préserver `.env`, `secrets/` et le fichier généré `compose.encrypted.yml`
 lors des prochains rsync.** Pour corriger les propriétaires après copie, limiter `chown` au dossier `deploy/`.
 Le dossier voisin `encrypted-volumes/` et son fichier LUKS doivent rester la propriété de root, avec les modes
 `700` et `600`. Un changement récursif sur tout le projet provoque un refus des contrôles de chiffrement.
