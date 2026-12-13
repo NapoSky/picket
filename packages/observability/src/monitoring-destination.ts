@@ -3,7 +3,7 @@ import type { OperationalMetrics, MetricComponent } from '@picket/kernel';
 
 // Keep only operational fields. Error messages/stacks, URLs, identifiers, input,
 // display names and arbitrary logger bindings never enter the monitoring store.
-const NUMBERS = ['durationMs', 'port', 'healthPort', 'shardCount', 'restGlobalRps', 'databasePoolMax',
+const NUMBERS = ['durationMs', 'port', 'healthPort', 'shardCount', 'restGlobalRps', 'databasePoolMax', 'lockPoolMax',
   'code', 'status', 'backoffMs', 'silentForMs', 'retry_at', 'drainMs'];
 const FAILURES: Readonly<Record<string, MetricComponent>> = {
   'timer sweep failed for a board': 'timers',

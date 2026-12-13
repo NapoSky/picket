@@ -49,6 +49,7 @@ describe('loadConfig', () => {
     expect(config.roles).toEqual(['http-ingress']);
     expect(config.shutdownDrainMs).toBe(10_000);
     expect(config.database.poolMax).toBe(10);
+    expect(config.database.lockPoolMax).toBe(2);
     expect(config.guildRetentionDays).toBe(30);
     expect(config.shardCount).toBe(1);
     expect(config.discord.restGlobalRps).toBe(20);
@@ -80,6 +81,18 @@ describe('loadConfig', () => {
     expect(loadConfig({ ...valid, SHARD_COUNT: '4' }).shardCount).toBe(4);
     for (const value of ['0', '-1', '257', 'x']) {
       expect(() => loadConfig({ ...valid, SHARD_COUNT: value })).toThrow(ConfigError);
+    }
+  });
+
+  it('configures the lock pool independently and rejects invalid connection limits', () => {
+    const config = loadConfig({ ...valid, DATABASE_POOL_MAX: '5', DATABASE_LOCK_POOL_MAX: '10' });
+    expect(config.database.poolMax).toBe(5);
+    expect(config.database.lockPoolMax).toBe(10);
+    for (const value of ['1', '100']) {
+      expect(loadConfig({ ...valid, DATABASE_LOCK_POOL_MAX: value }).database.lockPoolMax).toBe(Number(value));
+    }
+    for (const value of ['', '0', '-1', '101', 'abc', '1.5', 'Infinity']) {
+      expect(() => loadConfig({ ...valid, DATABASE_LOCK_POOL_MAX: value })).toThrow(ConfigError);
     }
   });
 
@@ -150,7 +163,7 @@ describe('loadConfig', () => {
 describe('dedicated dashboard configuration', () => {
   it('needs no interaction public key or Gateway roles and uses only the dashboard pool budget', () => {
     const { DISCORD_PUBLIC_KEY: _unused, ...env } = valid;
-    const config = loadDashboardConfig({ ...env, DASHBOARD_URL: 'https://stats.example.org', DISCORD_CLIENT_SECRET: 'oauth-secret', DATABASE_POOL_MAX: '40', DASHBOARD_POOL_MAX: '2', ROLES: 'unused-by-http' });
+    const config = loadDashboardConfig({ ...env, DASHBOARD_URL: 'https://stats.example.org', DISCORD_CLIENT_SECRET: 'oauth-secret', DATABASE_POOL_MAX: '40', DATABASE_LOCK_POOL_MAX: 'unused-by-http', DASHBOARD_POOL_MAX: '2', ROLES: 'unused-by-http' });
     expect(config.database.poolMax).toBe(2);
     expect(config.discord.restGlobalRps).toBe(5);
     expect(config.dashboard.origin).toBe('https://stats.example.org');

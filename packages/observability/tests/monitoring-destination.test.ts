@@ -11,13 +11,14 @@ describe('separate operational log stream', () => {
     logger.child({ guild_id: '700000000000000001', interaction_id: '900000000000000001' })
       .error({ user_id: '500000000000000001', name: 'PRIVATE NAME', channel_id: '600000000000000001',
         token: 'SECRET', password: 'SECRET', err: new Error('https://discord.com/api/webhooks/SECRET'), durationMs: 10 }, 'interaction failed');
-    logger.info({ memory: 10 }, 'picket started');
+    logger.info({ memory: 10, lockPoolMax: 10 }, 'picket started');
     await destination.flush();
     expect(stored).toHaveLength(1);
     expect(stored[0]?.record).toMatchObject({ guild_id: '700000000000000001', user_id: '500000000000000001' });
     expect(writes).toHaveLength(2);
     expect(JSON.stringify(writes)).not.toMatch(/700000000000000001|900000000000000001|500000000000000001|600000000000000001|PRIVATE NAME|SECRET|webhooks/);
     expect(JSON.parse(writes[0]!)).toMatchObject({ msg: 'interaction failed', durationMs: 10, service: 'picket' });
+    expect(JSON.parse(writes[1]!)).toMatchObject({ msg: 'picket started', lockPoolMax: 10 });
     await destination.close();
   });
 

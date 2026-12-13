@@ -25,6 +25,18 @@ The repository ships a workflow that builds the image, pushes it to GitHub Conta
 
 The deployment only runs after the CI succeeded on `main`, never from a pull request.
 
+## Database connection budget
+
+For the official instance, set these values in `/opt/picket/deploy/.env` when deploying an image that supports `DATABASE_LOCK_POOL_MAX`:
+
+```dotenv
+DATABASE_POOL_MAX=10
+DATABASE_LOCK_POOL_MAX=10
+DASHBOARD_POOL_MAX=2
+```
+
+This budgets up to 22 application connections for one bot and one Stats process, or 44 if both services have two simultaneous replicas. Keep room for monitoring, CLI, backups and administration, and recalculate before increasing replica counts. Self-hosted instances keep the default lock pool of 2. Increasing the pool does not change Discord rate limits or allow concurrent edits of the same message.
+
 
 ## Maintenance and releases
 

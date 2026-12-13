@@ -47,6 +47,7 @@ const baseEnvSchema = z.object({
   DISCORD_REST_GLOBAL_RPS: z.coerce.number().int().min(1).max(40).default(20),
   DATABASE_URL: postgresUrl,
   DATABASE_POOL_MAX: z.coerce.number().int().min(1).max(100).default(10),
+  DATABASE_LOCK_POOL_MAX: z.coerce.number().int().min(1).max(100).default(2),
   GUILD_RETENTION_DAYS: z.coerce.number().int().min(1).max(365).default(30),
   SUPPORT_GUILD_EVENTS_CHANNEL_ID: z.preprocess(value => value === '' ? undefined : value, z.string().regex(/^\d{15,25}$/).refine(value => value === value.trim()).optional()),
   SHARD_COUNT: z.coerce.number().int().min(1).max(256).default(1),
@@ -105,7 +106,7 @@ export interface AppConfig {
     readonly botToken: Secret;
     readonly restGlobalRps: number;
   };
-  readonly database: { readonly url: Secret; readonly poolMax: number };
+  readonly database: { readonly url: Secret; readonly poolMax: number; readonly lockPoolMax: number };
   /** Delay between guild deactivation and permanent deletion of its data. */
   readonly guildRetentionDays: number;
   readonly supportGuildEventsChannelId: ChannelId | null;
@@ -172,7 +173,7 @@ export function loadConfig(env: Env, options: LoadConfigOptions = {}): AppConfig
       botToken: new Secret(data.DISCORD_BOT_TOKEN),
       restGlobalRps: data.DISCORD_REST_GLOBAL_RPS,
     },
-    database: { url: new Secret(data.DATABASE_URL), poolMax: data.DATABASE_POOL_MAX },
+    database: { url: new Secret(data.DATABASE_URL), poolMax: data.DATABASE_POOL_MAX, lockPoolMax: data.DATABASE_LOCK_POOL_MAX },
     guildRetentionDays: data.GUILD_RETENTION_DAYS,
     supportGuildEventsChannelId: data.SUPPORT_GUILD_EVENTS_CHANNEL_ID ? ChannelId.assert(data.SUPPORT_GUILD_EVENTS_CHANNEL_ID) : null,
     shardCount: data.SHARD_COUNT,
@@ -210,7 +211,7 @@ export interface DashboardConfig {
   readonly healthPort: number;
   readonly shutdownDrainMs: number;
   readonly discord: Pick<AppConfig['discord'], 'applicationId' | 'botToken' | 'restGlobalRps'>;
-  readonly database: AppConfig['database'];
+  readonly database: Pick<AppConfig['database'], 'url' | 'poolMax'>;
   readonly stats: AppConfig['stats'];
   readonly dashboard: AppConfig['dashboard'];
 }

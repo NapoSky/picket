@@ -27,6 +27,18 @@ Le dépôt fournit un workflow qui construit l'image, la pousse sur GitHub Conta
 
 Le déploiement ne s'exécute qu'après une CI réussie sur `main`, jamais depuis une pull request.
 
+## Budget de connexions PostgreSQL
+
+Pour l’instance officielle, définir ces valeurs dans `/opt/picket/deploy/.env` lors du déploiement d’une image prenant en charge `DATABASE_LOCK_POOL_MAX` :
+
+```dotenv
+DATABASE_POOL_MAX=10
+DATABASE_LOCK_POOL_MAX=10
+DASHBOARD_POOL_MAX=2
+```
+
+Cela prévoit au maximum 22 connexions applicatives pour un bot et un processus Stats, ou 44 si les deux services ont chacun deux réplicas simultanés. Garder une marge pour le monitoring, le CLI, les sauvegardes et l’administration, et refaire le calcul avant d’ajouter des réplicas. Les instances auto-hébergées conservent le pool de verrous par défaut de 2. Augmenter le pool ne change pas les limites Discord et ne permet pas de modifier un même message en parallèle.
+
 
 ## Maintenance et releases
 

@@ -16,7 +16,6 @@ import { drainBot } from './shutdown';
 
 // Allow the 60 s deferred-work deadline plus reply delivery after proxy drainage.
 const SHUTDOWN_WORK_GRACE_MS = 75_000;
-const LOCK_POOL_MAX = 2;
 const IMPLEMENTED_ROLES: ReadonlySet<Role> = new Set(['http-ingress', 'shard-runner', 'job-runner', 'warlog-poller']);
 
 async function run(): Promise<void> {
@@ -46,7 +45,7 @@ async function run(): Promise<void> {
   });
   const lockDatabase = createDatabase({
     connectionString: config.database.url,
-    maxConnections: LOCK_POOL_MAX,
+    maxConnections: config.database.lockPoolMax,
     applicationName: 'picket-locks',
     onPoolError: (error) => logger.error({ err: error }, 'lock pool error'),
     metrics, metricsComponent: 'locks',
@@ -155,7 +154,7 @@ async function run(): Promise<void> {
   const stopVoice=startLeasedLoop({tick:()=>voiceCollector.tick(),intervalMs:10_000,logger,metrics,component:'voice'});
   const stopVoiceNames=startLeasedLoop({tick:()=>voiceCollector.refreshMetadata(),intervalMs:10_000,logger,metrics,component:'voice-metadata'});
   logger.info(
-    { roles: config.roles, port: config.http.port, healthPort: config.http.healthPort, shardCount: config.shardCount, restGlobalRps: config.discord.restGlobalRps, databasePoolMax: config.database.poolMax, lockPoolMax: LOCK_POOL_MAX },
+    { roles: config.roles, port: config.http.port, healthPort: config.http.healthPort, shardCount: config.shardCount, restGlobalRps: config.discord.restGlobalRps, databasePoolMax: config.database.poolMax, lockPoolMax: config.database.lockPoolMax },
     'picket started',
   );
 
