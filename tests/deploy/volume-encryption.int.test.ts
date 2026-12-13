@@ -34,6 +34,7 @@ it('preserves PostgreSQL and pending files through PICKET-only regular-file volu
         throw new Error(`Isolated encryption fixture failed:\n${error.stdout??''}\n${error.stderr??''}`);
       });
     expect(result.stdout).toContain('cold restart: PASS');
+    expect(result.stdout).toContain('full-storage reconstruction: PASS');
     const rawOverride=await execute('docker',['run','--rm','--network','none','--mount',`type=volume,source=${volume},target=/work,readonly`,
       '--entrypoint','cat','picket-volume-encryption-test:local','/work/deploy/compose.encrypted.yml']);
     const overridePath=join(directory,'compose.encrypted.yml');await writeFile(overridePath,rawOverride.stdout);

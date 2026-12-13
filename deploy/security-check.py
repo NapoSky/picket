@@ -115,18 +115,22 @@ def protect_secrets(directory):
     print('secrets directory secured: 700; existing runtime secret files preserved')
 
 
-def verify(directory):
-    protect_secrets(directory)
-    policy = directory / 'secrets' / 'require_encrypted_volumes'
-    if '--require' not in sys.argv and not policy.exists():
-        print('PICKET volume encryption enforcement is not enabled; no host storage inspected')
-        return
+def require_local_docker():
     contexts = data('docker', 'context', 'inspect')
     endpoint = contexts[0]['Endpoints']['docker']['Host']
     if not os.environ.get('DOCKER_CONTEXT'):
         endpoint = os.environ.get('DOCKER_HOST') or endpoint
     if not endpoint.startswith('unix://'):
         raise CheckError('run security-check.py on the native Linux Docker host, using its local Unix socket')
+
+
+def verify(directory):
+    protect_secrets(directory)
+    policy = directory / 'secrets' / 'require_encrypted_volumes'
+    if '--require' not in sys.argv and not policy.exists():
+        print('PICKET volume encryption enforcement is not enabled; no host storage inspected')
+        return
+    require_local_docker()
     raw_root = command('docker', 'info', '--format', '{{.DockerRootDir}}')
     if not raw_root.startswith('/'):
         raise CheckError('Docker data root must be an absolute host path')

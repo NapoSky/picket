@@ -49,6 +49,7 @@ class Failures(unittest.TestCase):
 
     def command_result(self,*args,**_kwargs):
         if args[:3]==('docker','volume','ls'):return ''
+        if args[:3]==('docker','ps','-q'):return ''
         if args[:4]==('docker','inspect','--format','{{.Config.Image}}'):
             return 'ghcr.io/fixture/picket@sha256:'+'a'*64
         if args[:4]==('docker','inspect','--format','{{.Image}}'):return 'postgres-sha'
@@ -134,6 +135,36 @@ class Failures(unittest.TestCase):
             with self.assertRaisesRegex(module.VolumeError,'unexpected driver/options'):
                 module.finalize(self.state)
         self.assertFalse(any(call.args[:3]==('docker','volume','rm') for call in self.output.call_args_list))
+
+    def test_recovery_refuses_running_project_before_unlock_or_creation(self):
+        self.state['phase']='finalized'
+        self.output.side_effect=lambda *a:'running-container'
+        with self.assertRaisesRegex(module.VolumeError,'containers are running'):
+            module.recover(self.state,'ghcr.io/fixture/picket@sha256:'+'a'*64)
+        module.unlock.assert_not_called();self.run.assert_not_called()
+
+    def test_recovery_refuses_a_missing_postgresql_cluster_instead_of_initializing_one(self):
+        self.state['phase']='finalized'
+        with self.assertRaisesRegex(module.VolumeError,'existing PostgreSQL 19 cluster'):
+            module.recover(self.state,'ghcr.io/fixture/picket@sha256:'+'a'*64)
+        self.run.assert_not_called()
+
+    def test_recovery_uses_recorded_backup_image_and_recreates_only_runtime_services(self):
+        self.state['phase']='finalized'
+        cluster=self.base/'mounted/pgdata/19/docker';cluster.mkdir(parents=True)
+        (cluster/'PG_VERSION').write_text('19')
+        self.config['services']={name:{'restart':'unless-stopped','image':'fixture'} for name in ['postgres','picket','picket-stats']}
+        self.config['services']['purge']={'restart':'no','image':'fixture'}
+        self.compose.side_effect=lambda *a:'postgres\npicket\npicket-stats\npurge' if a==('config','--services') else ''
+        image='ghcr.io/fixture/picket@sha256:'+'b'*64
+        with patch.object(module,'target_volumes') as targets,patch.object(module,'refresh_guards') as refresh:
+            module.recover(self.state,image)
+        targets.assert_called_once_with(self.state,create=True);refresh.assert_called_once()
+        self.assertEqual(self.state['image'],image)
+        self.assertEqual(self.state['running'],['picket','picket-stats','postgres'])
+        self.compose.assert_any_call('up','-d','--no-deps','--wait','postgres')
+        self.compose.assert_any_call('up','-d','--no-deps','--wait','picket','picket-stats')
+        self.assertFalse(any('migrate' in call.args for call in self.compose.call_args_list))
 
     def test_guard_keeps_image_defaults_explicit_entrypoints_and_custom_commands(self):
         self.state['storage_id']='a'*32

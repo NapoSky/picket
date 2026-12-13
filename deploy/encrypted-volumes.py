@@ -507,6 +507,48 @@ def resume(state):
     if others: compose('start', *others)
 
 
+def recover(state, image):
+    """Reconstruct containers from an existing, complete encrypted storage copy."""
+    if state['phase'] != 'finalized':
+        raise VolumeError('recover requires a finalized full-storage copy, never an empty init')
+    if output('docker', 'ps', '-q', '--filter', f'label=com.docker.compose.project={state["project"]}'):
+        raise VolumeError('recovery refused while PICKET containers are running')
+    owner = DEPLOY.stat()
+    if (owner.st_uid, owner.st_gid) != (state['deployment_uid'], state['deployment_gid']):
+        raise VolumeError('restore the original deployment UID/GID before recovery')
+    unlock(state)
+    for row in state['sources']:
+        directory = Path(state['mount']) / row['logical']
+        if directory.is_symlink() or not directory.is_dir() or directory.stat().st_dev != Path(state['mount']).stat().st_dev:
+            raise VolumeError('full storage recovery requires every original data directory')
+    version = Path(state['mount']) / 'pgdata' / '19' / 'docker' / 'PG_VERSION'
+    if not version.is_file() or version.read_text().strip() != '19':
+        raise VolumeError('full storage recovery requires the existing PostgreSQL 19 cluster; refusing an empty replacement')
+    os.environ['PICKET_IMAGE'] = image
+    os.environ['PICKET_BACKUP_UID'] = str(state['deployment_uid'])
+    os.environ['PICKET_BACKUP_GID'] = str(state['deployment_gid'])
+    os.environ['COMPOSE_FILE'] = 'compose.yml:compose.encrypted.yml'
+    _, config = project_config()
+    runtime = [name for name in compose('config', '--services').splitlines()
+               if config['services'][name].get('restart') == 'unless-stopped']
+    if not {'postgres', 'picket', 'picket-stats'}.issubset(runtime):
+        raise VolumeError('recovery requires the normal PICKET runtime services')
+    target_volumes(state, create=True)
+    run('docker', 'compose', 'build', 'backup', timeout=600)
+    refresh_guards()
+    run(sys.executable, str(DEPLOY / 'security-check.py'), '--require')
+    state['image'] = image; state['running'] = sorted(runtime); save(state)
+    try:
+        compose('up', '-d', '--no-deps', '--wait', 'postgres'); wait_postgres()
+        install_service(state)
+        compose('up', '-d', '--no-deps', '--wait', *[s for s in runtime if s != 'postgres'])
+    except BaseException:
+        state['phase'] = 'needs_attention'; save(state)
+        raise
+    atomic(DEPLOY / 'secrets' / 'require_encrypted_volumes', '', 0o644)
+    print('Existing encrypted storage recovered; runtime containers recreated without SQL restore or schema migration.')
+
+
 def finalize(state):
     if state['phase'] not in ('migrated', 'finalized'):
         raise VolumeError('verify the migrated service first; refusing source removal')
@@ -537,8 +579,9 @@ def close(state):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('action', choices=['plan', 'init', 'migrate', 'finalize', 'unlock', 'resume', 'close', 'status', 'refresh-guards'])
+    parser.add_argument('action', choices=['plan', 'init', 'migrate', 'finalize', 'unlock', 'resume', 'recover', 'close', 'status', 'refresh-guards'])
     parser.add_argument('--size-gib', type=int)
+    parser.add_argument('--image', help='recover only: immutable application image recorded with the full storage backup')
     args = parser.parse_args()
     if args.action == 'migrate':
         def interrupted(_signum, _frame): raise KeyboardInterrupt()
@@ -566,6 +609,10 @@ def main():
     if os.geteuid() != 0: raise VolumeError('this explicit volume operation requires root')
     if args.size_gib is not None and (args.action != 'init' or args.size_gib < 1):
         raise VolumeError('--size-gib is a positive init-only option')
+    if args.image is not None and args.action != 'recover':
+        raise VolumeError('--image is a recover-only option')
+    if args.action == 'recover' and (not args.image or not re.fullmatch(r'ghcr\.io/[a-z0-9._/-]+@sha256:[a-f0-9]{64}', args.image)):
+        raise VolumeError('recover requires --image with the immutable digest recorded at backup time')
     lock_path = DEPLOY / '.rollout.lock'
     existed = lock_path.exists()
     with lock_path.open('a') as lock:
@@ -576,10 +623,12 @@ def main():
         if args.action == 'status': print(f'PICKET volume storage: {state["phase"]}; size {state["size_gib"]} GiB'); return
         if args.action == 'finalize':
             finalize(state)
+        elif args.action == 'recover':
+            recover(state, args.image)
         else:
             {'migrate': migrate, 'unlock': unlock, 'resume': resume, 'close': close}[args.action](state)
     # ExecStart/ExecStartPost take the same lock in distinct processes.
-    if args.action == 'finalize':
+    if args.action in ('finalize', 'recover'):
         run('systemctl', 'start', f'picket-volumes-{project}.service')
 
 

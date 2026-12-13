@@ -1,0 +1,9 @@
+# Used only by restore.sh verify when RESTORE_PGDATA_PARENT is supplied.
+# The script creates and removes a unique directory on verified encrypted storage.
+volumes:
+  restore-pgdata:
+    driver: local
+    driver_opts:
+      type: none
+      o: bind
+      device: ${RESTORE_PGDATA_DIR:?set by restore.sh}

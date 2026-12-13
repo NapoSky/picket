@@ -33,7 +33,7 @@ def config():
         'pgdata': {'name': state['project'] + '_pgdata19'},
         'voice-buffer': {'name': state['project'] + '_voice-buffer'},
         'future': {'name': state['project'] + '_future'},
-    },'services':{'postgres':{'image':'postgres:19-alpine'}}}
+    },'services':{name:{'image':'postgres:19-alpine','restart':'unless-stopped'} for name in ['postgres','picket','picket-stats']}}
     command_file=Path('/work/base-command.json')
     if command_file.exists():result['services']['postgres']['command']=json.loads(command_file.read_text())
     if not base_only and 'COMPOSE_FILE=' in (deploy / '.env').read_text():
@@ -70,6 +70,10 @@ def start():
 
 if a[:3] == ['compose', 'config', '--format']:
     print(json.dumps(config()))
+elif a==['compose','config','--services']:
+    print('postgres\npicket\npicket-stats')
+elif a==['compose','build','backup']:
+    pass
 elif a == ['compose', 'ps', '-q', 'picket']:
     print('fixture-bot')
 elif a == ['compose', 'ps', '-q', 'postgres']:
@@ -115,6 +119,8 @@ elif a[:2] == ['ps', '-aq']:
     # Source containers belong to the same project and are replaced on switch.
     if 'COMPOSE_FILE=' not in (deploy / '.env').read_text() and name in state['volumes']:
         print('fixture-container')
+elif a[:2]==['ps','-q']:
+    if state.get('pg_running'):print('fixture-container')
 elif a[:2] == ['inspect', '--format']:
     if 'Config.Image' in a[2]: print('ghcr.io/fixture/picket@sha256:' + 'a' * 64)
     elif a[2]=='{{.Image}}':print('sha256:postgres-fixture-image')

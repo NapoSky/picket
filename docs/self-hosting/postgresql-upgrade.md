@@ -1,5 +1,8 @@
 # PostgreSQL 18 to 19
 
+This is the database stage of the [PICKET 2.0.0 migration](./migration). Return to that guide afterward for
+the infrastructure rollout and optional volume encryption. These commands apply to ordinary PostgreSQL 18 volumes.
+
 This is a maintenance operation for an existing installation. Changing the image tag does not migrate a PostgreSQL data directory. New installations can use PostgreSQL 19 directly.
 
 The server, recovery stack and backup tools must use compatible versions. PICKET now builds its backup tools from PostgreSQL 19. Integration tests cover encrypted restores and a full 18-to-19 transfer, including statistics, ownership, forced RLS and rollback after an interrupted export.
@@ -33,6 +36,12 @@ The server, recovery stack and backup tools must use compatible versions. PICKET
 4. Copy the stopped volume into a **fresh** transfer volume. Do not reuse an existing name. These commands preserve the original and start only its copy, without a network or published port:
 
    ```sh
+   (
+   set -eu
+   if docker volume inspect picket_pgdata18_transfer >/dev/null 2>&1; then
+     echo 'Transfer volume already exists: inspect it; do not reuse it.' >&2
+     exit 1
+   fi
    docker volume create picket_pgdata18_transfer
    docker run --rm --network none --read-only \
      --mount "type=volume,src=$OLD_PG_VOLUME,dst=/source,readonly" \
@@ -44,6 +53,7 @@ The server, recovery stack and backup tools must use compatible versions. PICKET
      --mount type=volume,src=picket_pgdata18_transfer,dst=/var/lib/postgresql \
      postgres:18-alpine
    docker exec picket-pg18-transfer pg_isready -U postgres -d picket
+   )
    ```
 
    Wait until `pg_isready` succeeds before proceeding. Stop if copying fails; never start the container against a partial copy.
@@ -64,9 +74,14 @@ The server, recovery stack and backup tools must use compatible versions. PICKET
    docker compose start picket picket-stats backup
    ```
 
-7. Check PostgreSQL 19, row counts, **actual history in Stats**, Discord features, monitoring targets and a fresh encrypted backup. Re-enable automatic deployments only after these checks. Temporarily retain rollback volumes; remove the transfer container and copies after validation according to retention rules.
+7. Check PostgreSQL 19, row counts, **actual history in Stats**, Discord features, monitoring targets and a fresh encrypted backup. Keep automatic deployments paused until the remaining steps of the global migration are complete. Temporarily retain rollback volumes; remove the transfer container and copies after validation according to retention rules.
 
 Standard backups still exclude Stats history and dashboard sessions. They support disaster recovery rather than transferring data from an available database during a planned migration.
+
+After the real history check and a fresh successful backup, identify the retained transfer container's mounts.
+Stop/remove only that container, then remove its transfer volume and the recorded original 18 volume if unused.
+Docker refuses referenced volumes; do not force removal or use a global prune. Keep `picket_pgdata19`, which is
+the active database at this stage. Retained plaintext 18 copies would block later encryption finalisation.
 
 ## Rollback
 

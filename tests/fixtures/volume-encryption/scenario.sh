@@ -94,6 +94,17 @@ test -f secrets/require_encrypted_volumes
 python3 security-check.py
 chmod 666 /work/docker-calls
 su-exec postgres python3 security-check.py --require
+python3 encrypted-volumes.py close
+python3 - <<'PY'
+import json
+from pathlib import Path
+p=Path('/work/docker-state.json');s=json.loads(p.read_text());s['volumes']={};p.write_text(json.dumps(s))
+PY
+# Rebuild missing Docker resources against the same full encrypted data copy.
+recovery_image="ghcr.io/fixture/picket@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+python3 encrypted-volumes.py recover --image "$recovery_image"
+test "$(su-exec postgres psql -h /tmp/socket -d picket -Atc 'SELECT count(*) FROM stats_voice_segments')" = 31196
+echo 'full-storage reconstruction: PASS'
 python3 - <<'PY'
 import runpy
 from pathlib import Path

@@ -12,6 +12,9 @@ it.each([
   'test_permission_error_identifies_file_owner_and_mode_without_reading_contents',
   'test_existing_plaintext_target_is_rejected_before_backup_and_writer_stop',
   'test_finalize_preserves_sources_if_a_target_volume_is_plaintext',
+  'test_recovery_refuses_running_project_before_unlock_or_creation',
+  'test_recovery_refuses_a_missing_postgresql_cluster_instead_of_initializing_one',
+  'test_recovery_uses_recorded_backup_image_and_recreates_only_runtime_services',
   'test_finalize_prechecks_every_reference_before_removing_any_volume',
   'test_guard_keeps_image_defaults_explicit_entrypoints_and_custom_commands',
 ])('encrypted volume migration: %s',async(name)=>{

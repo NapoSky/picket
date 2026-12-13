@@ -64,6 +64,9 @@ function sidebar(lang: Lang): DefaultTheme.Sidebar {
       items: [
         { text: s.sections.selfHosting[0], link: `${prefix}/self-hosting/install` },
         { text: s.sections.selfHosting[1], link: `${prefix}/self-hosting/configuration` },
+        { text: lang === 'fr' ? 'Migration vers 2.0.0' : 'Migration to 2.0.0', link: `${prefix}/self-hosting/migration` },
+        { text: lang === 'fr' ? 'Volumes chiffrés' : 'Encrypted volumes', link: `${prefix}/self-hosting/encrypted-volumes` },
+        { text: 'PostgreSQL 18 → 19', link: `${prefix}/self-hosting/postgresql-upgrade` },
         { text: lang === 'fr' ? 'Stack applicative' : 'Application stack', link: `${prefix}/self-hosting/architecture` },
         { text: lang === 'fr' ? 'Export et cycle des données' : 'Data export and lifecycle', link: `${prefix}/self-hosting/data-lifecycle` },
         { text: 'Monitoring', link: `${prefix}/self-hosting/monitoring` },

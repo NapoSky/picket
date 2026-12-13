@@ -130,7 +130,7 @@ describe('deployment backups', () => {
     env.PICKET_BACKUP_UID = String(process.getuid!() + 10000);
     env.PICKET_BACKUP_GID = String(process.getgid!() + 10000);
     await run('backup.sh', 'pre-migration');
-    expect((await readFile(env.TEST_IDENTITIES!, 'utf8')).trim()).toBe(`${env.PICKET_BACKUP_UID}:${env.PICKET_BACKUP_GID}`);
+    expect(new Set((await readFile(env.TEST_IDENTITIES!, 'utf8')).trim().split('\n'))).toEqual(new Set([`${env.PICKET_BACKUP_UID}:${env.PICKET_BACKUP_GID}`]));
     expect(await calls()).toContain('compose run --rm -T --no-deps backup pre-migration');
   });
 
@@ -158,6 +158,14 @@ describe('deployment backups', () => {
     expect(manifest).toContain(`image=${env.TEST_RUNNING_IMAGE}`);
     expect(manifest).not.toContain(target);
     expect(await calls()).toContain('compose up -d --no-deps backup');
+  });
+
+  it('records the running immutable image for a manual backup even when .env still selects another image',async()=>{
+    env.BACKUP_SOURCE_IMAGE='';env.TEST_RUNNING_IMAGE='ghcr.io/example/picket@sha256:'+'c'.repeat(64);
+    await writeFile(join(deploy,'.env'),'PICKET_IMAGE=ghcr.io/example/picket:latest\n');
+    await run('backup.sh','daily');
+    const snapshot=(await readdir(backups)).find(name=>name.startsWith('picket-'))!;
+    expect(await readFile(join(backups,snapshot,'manifest.txt'),'utf8')).toContain(`image=${env.TEST_RUNNING_IMAGE}`);
   });
 
   it('keeps the first unresolved backup failure across retries and clears it only after success', async () => {

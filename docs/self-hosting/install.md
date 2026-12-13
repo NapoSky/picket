@@ -84,69 +84,12 @@ the `secrets/` directory stays protected on the host.
 
 ### Optional encryption of PICKET Docker volumes
 
-The default self-hosted installation keeps ordinary Docker volumes. Encryption is enabled only by an explicit
-operator action; normal rollouts do not need Python, cryptsetup or new storage configuration. Every rollout keeps
-`secrets/` protected as `700`, without rotating credentials or changing runtime secret file modes.
+The [encrypted-volume guide](./encrypted-volumes) describes the layout, separate root/deployment accounts, prerequisites,
+complete existing-volume migration, checks and source retirement. Complete the first ordinary deployment below
+before following it: the migration requires a running instance. Default self-hosted storage is unchanged.
 
-For an instance that chooses encryption, `encrypted-volumes.py` creates one **regular LUKS file** dedicated to that
-Compose project's volumes. It does not encrypt a physical disk or partition, move Docker's data root, restart the
-Docker daemon, or stop other projects. The mounted filesystem contains the data directories of PICKET's volumes.
-The private key is outside those volumes, under `/etc/picket/<project>/volume.key` (root-only, mode `600`). The
-per-project systemd service unlocks it automatically and resumes only PICKET's existing containers after a reboot.
-This protects the volume contents; it is not a claim that the entire host or Docker logs outside volumes are encrypted.
-
-Optional requirements, on the native Linux Docker host: root access, Python 3, cryptsetup, e2fsprogs, rsync, systemd,
-and `findmnt`/`lsblk`/`losetup` from util-linux. No package is installed automatically by PICKET. Reserve space for the
-new encrypted file while keeping the original volumes. The default size is at least 16 GiB, increased based on
-current volume usage; `init --size-gib <n>` selects a larger capacity explicitly.
-
-From `deploy/`:
-
-```sh
-python3 ./encrypted-volumes.py plan            # inspect the exact PICKET volume scope
-sudo python3 ./encrypted-volumes.py init      # allocate/init a new regular file; leave sources running
-# Back up the private volume key and LUKS header from the paths printed, in a separate private vault.
-sudo python3 ./encrypted-volumes.py migrate   # maintenance: stop only PICKET, copy, verify, switch
-# Check actual Stats history, Discord features and monitoring before retiring the originals.
-sudo python3 ./encrypted-volumes.py finalize  # delete unused original volumes; enforce later checks
-```
-
-Migration preserves the complete contents, including Stats excluded from standard database backups. It checks the
-cold copy with rsync checksums and compares exact SQL counts/hashes before application writers restart, using the
-currently running application image. The original volumes are not deleted by `migrate`. Failure before writers
-start restores the original configuration/services; after writers start, new encrypted data is retained rather than
-rolling back to an old copy. Unused legacy recovery volumes must be retired separately; Docker refuses volumes still
-referenced by any container.
-
-Migration inspects existing destination volumes before stopping services and explicitly creates and verifies
-each encrypted bind volume before starting containers. A matching name alone is insufficient: Docker can reuse
-an ordinary existing volume despite the requested bind options. Finalization verifies every destination again
-before removing any source volume.
-
-Migration adds `COMPOSE_FILE=compose.yml:compose.encrypted.yml` to the existing `.env`, preserving its other contents,
-owner and permissions. **Preserve `.env`, `secrets/` and generated `compose.encrypted.yml` during later rsyncs.**
-When correcting ownership after copying deployment files, restrict `chown` to the `deploy/` directory.
-The sibling `encrypted-volumes/` directory and its LUKS file must remain root-owned (modes `700` and `600`).
-Recursively changing ownership of the whole project directory makes the encryption checks refuse startup.
-The normal rollout includes this override for docker-rollout as well. A static entrypoint guard checks a regular
-storage witness and its identity before starting the original command, including shell-less images. Missing bind
-sources can become empty directories in Docker; their existence is not proof of unlocked storage. The guard blocks
-empty fallback startup without changing the original commands/users. It is built locally with Docker at init, so Go
-is not required on the host. A locked/missing encrypted source cannot be accepted as an empty replacement database.
-`secrets/require_encrypted_volumes` enables the strict preflight for that
-instance; other self-hosted installations do not acquire this requirement.
-
-```sh
-sudo python3 ./encrypted-volumes.py status
-sudo python3 ./encrypted-volumes.py unlock    # reuse existing storage; never format
-sudo python3 ./encrypted-volumes.py resume    # unlock and start existing PICKET containers
-python3 ./security-check.py --require        # inspect only PICKET volumes
-```
-
-The preflight checks configured and existing project volumes, including bind sources and retained copies. It
-recognizes active eCryptfs without plaintext passthrough and encrypted block backing paths; unsupported storage is
-not declared safe. It never formats, moves or deletes data. Keep the volume key and header recovery copy separate
-from the encrypted file; these are different from the age backup identity.
+Back up the complete recovery set described in [Disaster recovery](./disaster_recovery), not only the key/header.
+The volume key in `/etc/picket/<project>/` and the private age identity used for SQL backups have different purposes.
 
 ## 4. First start
 
@@ -191,23 +134,14 @@ The health check fails after 26 hours without a successful backup. Enable the
 
 ## Upgrade an existing installation
 
-Copy the files in `deploy/`, including `backup/`, preserving your `.env` and `secrets/`. Run `./init-secrets.sh` again
-to create missing keys without replacing existing secrets. Secure the private identity, and set the
-[new parameters](./configuration#docker-backups) and destination as above.
-Deploying the bot image does not update these host files.
+Follow the [complete 2.0.0 migration guide](./migration). It orders deployment-file synchronisation, PostgreSQL
+18 → 19, explicit infrastructure changes, application rollout, optional volume encryption and verification.
+Do not apply the new PostgreSQL image to an old data directory or use a standard SQL backup to transfer Stats.
 
-Before the next deployment, verify a backup and start the daily service:
-
-```sh
-./init-secrets.sh
-docker compose build backup
-docker compose up -d --wait postgres
-./backup.sh pre-migration
-./backup.sh start
-```
-
-The defaults `DISCORD_REST_GLOBAL_RPS=20` and `DATABASE_POOL_MAX=10` cover the budget of one permanent replica and its
-deployment overlap. With several replicas, size both limits for the simultaneous peak before deploying.
+For later application-only updates, preserve `.env`, `secrets/`, `compose.encrypted.yml` and policy markers.
+A bot image push does not update host scripts; normal `rollout.sh` preserves existing PostgreSQL/Traefik containers.
+The default budgets remain 20 Discord REST requests/second and 10 database connections per bot replica; size
+limits for simultaneous replicas, including deployment overlap.
 
 ## Behind Cloudflare
 

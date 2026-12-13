@@ -84,72 +84,15 @@ leur exécution. Aucun UID/GID n’est à renseigner et les scripts préservent 
 scripts avec le même utilisateur. `BACKUP_DIR=../backups` est déjà la valeur par défaut. Les secrets créés par l’init
 sont lisibles dans le conteneur ; le dossier `secrets/` reste protégé sur l’hôte.
 
-### Chiffrement facultatif des volumes Docker PICKET
+### Chiffrement facultatif des volumes Docker
 
-Le self-hosting utilise par défaut les volumes Docker ordinaires. Le chiffrement résulte uniquement d'une action
-explicite de l'opérateur ; le rollout habituel ne nécessite ni Python, ni cryptsetup, ni nouvelle configuration de
-stockage. Chaque rollout maintient `secrets/` en `700`, sans renouveler les identifiants ni changer les modes des
-fichiers de secrets utilisés par les conteneurs.
+Le [guide des volumes chiffrés](./encrypted-volumes) décrit les emplacements, les comptes root/déploiement distincts,
+les prérequis, la migration complète des volumes existants, les contrôles et le retrait des sources. Terminer le
+premier déploiement ordinaire ci-dessous avant de le suivre : la migration exige une instance en service.
+Le self-hosting conserve son stockage habituel par défaut.
 
-Si l'instance choisit le chiffrement, `encrypted-volumes.py` crée un **fichier LUKS ordinaire** réservé aux volumes du
-projet Compose. Il ne chiffre aucun disque physique ni partition, ne déplace pas les données globales de Docker,
-ne redémarre pas son daemon et n'arrête pas les autres projets. Le système de fichiers monté contient les répertoires
-de données des volumes PICKET. La clé privée reste hors de ces volumes, dans `/etc/picket/<projet>/volume.key`,
-réservée à root en `600`. Un service systemd propre au projet déverrouille le stockage automatiquement et reprend
-uniquement les conteneurs PICKET existants au redémarrage. Cette protection des volumes ne signifie pas que tout
-l'hôte ou les logs Docker situés hors des volumes sont chiffrés.
-
-Prérequis facultatifs sur l'hôte Docker Linux : root, Python 3, cryptsetup, e2fsprogs, rsync, systemd et
-`findmnt`/`lsblk`/`losetup` de util-linux. PICKET n'installe aucun paquet automatiquement. Prévoir la place du
-nouveau fichier en conservant les volumes originaux. La taille par défaut est d'au moins 16 Gio, augmentée selon
-l'occupation actuelle ; `init --size-gib <n>` permet de choisir explicitement une capacité supérieure.
-
-Depuis `deploy/` :
-
-```sh
-python3 ./encrypted-volumes.py plan            # inspecter les volumes PICKET concernés
-sudo python3 ./encrypted-volumes.py init      # préparer un fichier neuf ; sources toujours en service
-# Sauvegarder la clé privée des volumes et l'en-tête LUKS indiqués dans un coffre privé distinct.
-sudo python3 ./encrypted-volumes.py migrate   # maintenance : arrêter PICKET, copier, vérifier, basculer
-# Vérifier l'historique réel des Stats, Discord et le monitoring avant de retirer les originaux.
-sudo python3 ./encrypted-volumes.py finalize  # supprimer les sources inutilisées ; imposer les contrôles
-```
-
-La migration préserve tout le contenu des volumes, y compris les Stats exclues des sauvegardes standard. Elle
-contrôle la copie à froid par sommes de contrôle rsync et compare les nombres et empreintes SQL avant de relancer
-les écritures, avec l'image applicative actuellement en service. `migrate` ne supprime pas les volumes originaux.
-Un échec avant la reprise des écritures rétablit la configuration et les services d'origine ; après cette reprise,
-les nouvelles données chiffrées sont conservées au lieu de revenir à une copie périmée. Les anciennes copies de
-récupération se retirent séparément ; Docker refuse un volume encore référencé par un conteneur.
-
-La migration ajoute `COMPOSE_FILE=compose.yml:compose.encrypted.yml` dans `.env`, en préservant son autre contenu,
-son propriétaire et ses permissions. La migration vérifie les cibles existantes avant d'arrêter les services,
-puis crée explicitement chaque volume bind et contrôle ses options réelles avant de démarrer les conteneurs.
-Un nom identique ne suffit pas : Docker peut réutiliser un volume ordinaire malgré les options bind demandées.
-La finalisation revérifie toutes les cibles avant de supprimer la moindre source.
-**Préserver `.env`, `secrets/` et le fichier généré `compose.encrypted.yml`
-lors des prochains rsync.** Pour corriger les propriétaires après copie, limiter `chown` au dossier `deploy/`.
-Le dossier voisin `encrypted-volumes/` et son fichier LUKS doivent rester la propriété de root, avec les modes
-`700` et `600`. Un changement récursif sur tout le projet provoque un refus des contrôles de chiffrement.
-Le rollout inclut aussi cet override pour docker-rollout. Un garde de démarrage statique
-vérifie le fichier témoin et son identité avant la commande d'origine, y compris dans les images sans shell. Docker
-peut recréer une source bind absente en répertoire vide ; son existence ne prouve pas le déverrouillage. Le garde
-bloque ce démarrage à vide en préservant les commandes/utilisateurs initiaux. Il est compilé avec Docker à l'init ;
-Go n'est pas nécessaire sur l'hôte. Une source chiffrée verrouillée ou absente ne doit pas devenir une base vide de
-remplacement. `secrets/require_encrypted_volumes` active le contrôle
-strict pour cette instance ; les autres installations self-hosted ne reçoivent pas cette obligation.
-
-```sh
-sudo python3 ./encrypted-volumes.py status
-sudo python3 ./encrypted-volumes.py unlock    # réutiliser le stockage existant ; jamais formater
-sudo python3 ./encrypted-volumes.py resume    # déverrouiller et démarrer les conteneurs PICKET existants
-python3 ./security-check.py --require        # contrôler uniquement les volumes PICKET
-```
-
-Le contrôle couvre les volumes configurés et existants du projet, leurs sources bind et les copies conservées. Il
-reconnaît eCryptfs actif sans passthrough en clair et les chemins de stockage protégés par crypt ; un schéma inconnu
-n'est pas déclaré sûr. Il ne formate, ne déplace et ne supprime aucune donnée. Garder la clé des volumes et la copie
-de l'en-tête séparées du fichier chiffré ; elles sont distinctes de l'identité age des sauvegardes.
+Conserver l’ensemble décrit dans [Reprise après sinistre](./disaster_recovery), pas seulement la clé et l’en-tête.
+La clé de volume dans `/etc/picket/<projet>/` et l’identité age du SQL ont des rôles distincts.
 
 ## 4. Premier démarrage
 
@@ -196,24 +139,14 @@ Le contrôle de santé échoue après 26 h sans succès. Activer le
 
 ## Mettre à jour une installation existante
 
-Recopiez les fichiers de `deploy/`, y compris `backup/`, en conservant votre `.env` et vos `secrets/`. Relancez
-`./init-secrets.sh` pour créer les clés manquantes sans remplacer les secrets existants. Mettez la clé privée à l’abri,
-et renseignez les [nouveaux paramètres](./configuration#sauvegardes-docker) et le dossier comme ci-dessus.
-Le déploiement de l’image du bot ne met pas ces fichiers de l’hôte à jour.
+Suivre le [guide global de migration 2.0.0](./migration). Il ordonne la copie des fichiers de déploiement, PostgreSQL
+18 → 19, les changements explicites d’infrastructure, le rollout, le chiffrement facultatif et les vérifications.
+Ne pas appliquer la nouvelle image PostgreSQL à un ancien répertoire ni transférer les Stats par un backup SQL standard.
 
-Avant le prochain déploiement, vérifiez une sauvegarde puis démarrez le quotidien :
-
-```sh
-./init-secrets.sh
-docker compose build backup
-docker compose up -d --wait postgres
-./backup.sh pre-migration
-./backup.sh start
-```
-
-Les valeurs par défaut `DISCORD_REST_GLOBAL_RPS=20` et `DATABASE_POOL_MAX=10` conviennent au budget d’une réplique
-permanente et de son chevauchement pendant un déploiement. Si vous avez plusieurs répliques, dimensionnez les deux
-plafonds sur leur pic simultané avant de déployer.
+Pour les mises à jour applicatives suivantes, préserver `.env`, `secrets/`, `compose.encrypted.yml` et les marqueurs.
+Un push de l’image ne met pas les scripts de l’hôte à jour ; `rollout.sh` conserve les conteneurs PostgreSQL/Traefik.
+Les budgets par défaut restent 20 requêtes REST Discord/seconde et 10 connexions de base par réplique du bot ;
+les dimensionner pour les répliques simultanées, y compris le chevauchement de déploiement.
 
 ## Derrière Cloudflare
 

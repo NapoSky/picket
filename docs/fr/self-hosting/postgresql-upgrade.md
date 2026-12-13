@@ -1,5 +1,8 @@
 # PostgreSQL 18 vers 19
 
+Cette page est l'étape base de données du [guide global PICKET 2.0.0](./migration). Y revenir ensuite pour
+l'infrastructure et le chiffrement facultatif. Ces commandes concernent les volumes PostgreSQL 18 ordinaires.
+
 Cette opération demande une maintenance pour une installation existante. Changer le tag de l'image ne migre pas un répertoire de données PostgreSQL. Une nouvelle installation peut utiliser directement PostgreSQL 19.
 
 Le serveur, la stack de restauration et les outils de sauvegarde doivent utiliser des versions compatibles. PICKET construit désormais ses outils sur PostgreSQL 19. Les tests d'intégration couvrent les restaurations chiffrées et le transfert complet de 18 vers 19, y compris les statistiques, les propriétaires, la RLS et l'annulation d'un export interrompu.
@@ -33,6 +36,12 @@ Le serveur, la stack de restauration et les outils de sauvegarde doivent utilise
 4. Copier le volume arrêté dans un volume de transfert **neuf**. Ne pas réutiliser un nom existant. Les commandes suivantes préservent l'original et démarrent seulement sa copie, sans réseau ni port publié :
 
    ```sh
+   (
+   set -eu
+   if docker volume inspect picket_pgdata18_transfer >/dev/null 2>&1; then
+     echo 'Le volume de transfert existe : inspecter, ne pas réutiliser.' >&2
+     exit 1
+   fi
    docker volume create picket_pgdata18_transfer
    docker run --rm --network none --read-only \
      --mount "type=volume,src=$OLD_PG_VOLUME,dst=/source,readonly" \
@@ -44,6 +53,7 @@ Le serveur, la stack de restauration et les outils de sauvegarde doivent utilise
      --mount type=volume,src=picket_pgdata18_transfer,dst=/var/lib/postgresql \
      postgres:18-alpine
    docker exec picket-pg18-transfer pg_isready -U postgres -d picket
+   )
    ```
 
    Attendre que `pg_isready` réussisse avant de continuer. En cas d'échec de copie, s'arrêter ; ne pas lancer le conteneur sur une copie partielle.
@@ -64,9 +74,14 @@ Le serveur, la stack de restauration et les outils de sauvegarde doivent utilise
    docker compose start picket picket-stats backup
    ```
 
-7. Vérifier PostgreSQL 19, les nombres de lignes, **l'historique réel dans Stats**, les fonctions Discord, les cibles de monitoring et une nouvelle sauvegarde chiffrée. Réactiver les déploiements automatiques uniquement après ces vérifications. Conserver temporairement les volumes de retour arrière ; retirer le conteneur et les copies de transfert après validation, selon les règles de rétention.
+7. Vérifier PostgreSQL 19, les nombres de lignes, **l'historique réel dans Stats**, les fonctions Discord, les cibles de monitoring et une nouvelle sauvegarde chiffrée. Garder Deploy suspendu jusqu’à la fin des autres étapes du guide global. Conserver temporairement les volumes de retour arrière ; retirer le conteneur et les copies de transfert après validation, selon les règles de rétention.
 
 Les sauvegardes standard continuent à exclure les historiques Stats et les sessions du dashboard. Elles servent à la reprise après sinistre, pas à transporter les données d'une base encore disponible pendant une migration.
+
+Après contrôle réel de l'historique et nouvelle sauvegarde réussie, identifier les montages du conteneur de transfert
+conservé. Arrêter/supprimer seulement ce conteneur, puis retirer son volume et le volume 18 original relevé s'ils
+ne sont plus utilisés. Docker refuse les volumes référencés : ne pas forcer ni utiliser de prune global.
+Conserver `picket_pgdata19`, encore actif à cette étape. Des copies 18 en clair bloqueraient la finalisation du chiffrement.
 
 ## Retour arrière
 

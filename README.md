@@ -11,7 +11,7 @@ must be done, what must be monitored, and what happened while you were away.
 [![License: PolyForm Noncommercial](https://img.shields.io/badge/license-PolyForm%20Noncommercial%201.0.0-blue)](LICENSE)
 [![Docs](https://img.shields.io/badge/docs-docs.picket--foxhole.com-informational)](https://docs.picket-foxhole.com)
 
-> **PICKET 1.1.0 — temporary voice channels.** The source includes the foundation, todo lists, timers, war log, opt-in voice statistics and temporary voice channels. See [what is built](#what-is-built).
+> **PICKET 2.0.0 — infrastructure, privacy and recovery.** PostgreSQL 19, optional encrypted data volumes and verified recovery paths. Existing installations must follow the [2.0.0 migration guide](https://docs.picket-foxhole.com/self-hosting/migration). Volume encryption remains opt-in for self-hosting. See [what is built](#what-is-built).
 
 PICKET is faction-neutral (Wardens and Colonials alike), lightweight, and built for regiment-scale collaboration. It is a
 community project: it is **not** affiliated with, endorsed by or sponsored by Siege Camp.
