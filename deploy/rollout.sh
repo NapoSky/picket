@@ -45,6 +45,10 @@ fi
 
 docker compose pull picket picket-stats
 docker compose build backup
+if [ -f secrets/encrypted_volumes_active ]; then
+  # Saved image defaults must not shadow later Compose command or image updates.
+  python3 ./encrypted-volumes.py refresh-guards
+fi
 # Application releases may start missing infrastructure, but must never recreate
 # an existing database or proxy from a changed Compose configuration.
 # Infrastructure changes are applied explicitly during their maintenance window.

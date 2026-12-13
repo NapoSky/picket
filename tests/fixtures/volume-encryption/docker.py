@@ -12,7 +12,11 @@ deploy = base / 'deploy'
 state_file = base / 'docker-state.json'
 state = json.loads(state_file.read_text())
 a = sys.argv[1:]
-if a[:3]==['compose','--profile','*']: a=['compose']+a[3:]
+base_only=False
+if a and a[0]=='compose':
+    while len(a)>1 and a[1] in ('--file','--profile'):
+        if a[1]=='--file':base_only=True
+        a=['compose']+a[3:]
 def failure(kind,error,trace):
     import traceback
     with Path('/work/last-docker-error').open('a') as log:
@@ -30,7 +34,9 @@ def config():
         'voice-buffer': {'name': state['project'] + '_voice-buffer'},
         'future': {'name': state['project'] + '_future'},
     },'services':{'postgres':{'image':'postgres:19-alpine'}}}
-    if 'COMPOSE_FILE=' in (deploy / '.env').read_text():
+    command_file=Path('/work/base-command.json')
+    if command_file.exists():result['services']['postgres']['command']=json.loads(command_file.read_text())
+    if not base_only and 'COMPOSE_FILE=' in (deploy / '.env').read_text():
         result['volumes'].update(json.loads((deploy / 'compose.encrypted.yml').read_text())['volumes'])
     return result
 

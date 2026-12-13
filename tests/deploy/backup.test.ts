@@ -31,6 +31,9 @@ describe('deployment backups', () => {
     await writeFile(join(deploy, 'security-check.py'), [
       'import os', 'with open(os.environ["TEST_CALLS"],"a") as log: log.write("security-preflight\\n")', '',
     ].join('\n'));
+    await writeFile(join(deploy, 'encrypted-volumes.py'),[
+      'import os','with open(os.environ["TEST_CALLS"],"a") as log: log.write("refresh-volume-guards\\n")','',
+    ].join('\n'));
     await cp(join(source, 'backup'), join(deploy, 'backup'), { recursive: true });
     await writeFile(join(deploy, 'password'), 'unused-test-password');
     await writeFile(join(deploy, 'recipients'), 'age1publicrecipient\n');
@@ -100,6 +103,9 @@ describe('deployment backups', () => {
     await writeFile(join(deploy,'compose.encrypted.yml'),'{}');
     await run('rollout.sh','image');
     const recorded=await calls();
+    expect(recorded).toContain('refresh-volume-guards');
+    expect(recorded.indexOf('refresh-volume-guards')).toBeGreaterThan(recorded.indexOf('compose pull picket picket-stats'));
+    expect(recorded.indexOf('refresh-volume-guards')).toBeLessThan(recorded.indexOf('compose up -d --wait --no-recreate postgres traefik'));
     expect(recorded).toContain('rollout -f compose.yml -f compose.encrypted.yml picket');
     expect(recorded).toContain('rollout -f compose.yml -f compose.encrypted.yml picket-stats');
     expect(recorded).toContain('compose up -d --wait --no-recreate postgres traefik');

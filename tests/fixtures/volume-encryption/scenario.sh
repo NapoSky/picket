@@ -47,6 +47,18 @@ cd /work/deploy
 (umask 077; python3 encrypted-volumes.py init --size-gib 1)
 python3 encrypted-volumes.py migrate
 test "$(stat -c '%u:%a' .env)" = "$(id -u postgres):600"
+printf '["postgres","-c","log_min_messages=warning"]\n' > /work/base-command.json
+chmod 666 /work/docker-calls
+# Normal rollout holds fd 9; refresh must share that lock rather than deadlock.
+su-exec postgres sh -c 'exec 9>.rollout.lock; flock -n 9; python3 encrypted-volumes.py refresh-guards'
+su-exec postgres python3 encrypted-volumes.py refresh-guards
+python3 - <<'PY'
+import json
+from pathlib import Path
+override=json.loads(Path('/work/deploy/compose.encrypted.yml').read_text())
+assert override['services']['postgres']['command']==['postgres','-c','log_min_messages=warning']
+assert override['services']['postgres']['entrypoint'].count('/picket-volume-guard')==1
+PY
 test "$(su-exec postgres psql -h /tmp/socket -d picket -Atc 'SELECT count(*) FROM stats_voice_segments')" = 31195
 su-exec postgres psql -h /tmp/socket -d picket -v ON_ERROR_STOP=1 -c "INSERT INTO stats_voice_segments VALUES(40000,'new-write-after-encrypted-switch')" >/tmp/new-write.log
 python3 encrypted-volumes.py close

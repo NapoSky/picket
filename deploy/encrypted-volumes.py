@@ -75,14 +75,15 @@ def compose(*args):
     return output('docker', 'compose', *args)
 
 
-def project_config():
+def project_config(base_only=False):
     contexts = json_output('docker', 'context', 'inspect')
     endpoint = contexts[0]['Endpoints']['docker']['Host']
     if not os.environ.get('DOCKER_CONTEXT'):
         endpoint = os.environ.get('DOCKER_HOST') or endpoint
     if not endpoint.startswith('unix://'):
         raise VolumeError('volume migration requires the native Linux Docker host and its local Unix socket')
-    config = json.loads(compose('--profile', '*', 'config', '--format', 'json'))
+    files = ('--file', 'compose.yml') if base_only else ()
+    config = json.loads(compose(*files, '--profile', '*', 'config', '--format', 'json'))
     project = config['name']
     if not re.fullmatch(r'[a-z0-9][a-z0-9_-]{0,40}', project):
         raise VolumeError('unsupported Compose project name')
@@ -227,6 +228,31 @@ def guarded_services(state, config):
             ],
         }
     return result
+
+
+def refresh_guards():
+    """Refresh only owned Compose metadata; never read root keys or touch data."""
+    project, base = project_config(base_only=True)
+    path = DEPLOY / 'compose.encrypted.yml'
+    override = json.loads(path.read_text())
+    if set(override['volumes']) != set(base.get('volumes', {})):
+        raise VolumeError('volume set changed; review encrypted storage provisioning before rollout')
+    identities = {service['environment']['PICKET_VOLUME_STORAGE_ID'] for service in override['services'].values()}
+    if len(identities) != 1: raise VolumeError('inconsistent encrypted storage identity')
+    identity = identities.pop()
+    if not re.fullmatch(r'[a-f0-9]{32}', identity): raise VolumeError('invalid storage identity')
+    mount = f'/run/picket-volumes/{project}'
+    for logical, volume in override['volumes'].items():
+        if volume.get('driver_opts', {}).get('device') != f'{mount}/{logical}':
+            raise VolumeError('encrypted volume paths changed; refusing metadata refresh')
+    # App images were just pulled by rollout. New infrastructure images may be
+    # missing locally after an explicit Compose update; fetch only those missing.
+    for image in {service['image'] for service in base['services'].values()}:
+        if run('docker', 'image', 'inspect', image, allow_failure=True).returncode:
+            run('docker', 'pull', image, timeout=600)
+    override['services'] = guarded_services({'project':project,'storage_id':identity,'mount':mount}, base)
+    atomic(path, json.dumps(override, indent=2) + '\n', stat.S_IMODE(path.stat().st_mode))
+    print('Encrypted storage guards refreshed from current base commands and image defaults; volumes unchanged.')
 
 
 def initialize(project, config, requested_size):
@@ -484,13 +510,27 @@ def close(state):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('action', choices=['plan', 'init', 'migrate', 'finalize', 'unlock', 'resume', 'close', 'status'])
+    parser.add_argument('action', choices=['plan', 'init', 'migrate', 'finalize', 'unlock', 'resume', 'close', 'status', 'refresh-guards'])
     parser.add_argument('--size-gib', type=int)
     args = parser.parse_args()
     if args.action == 'migrate':
         def interrupted(_signum, _frame): raise KeyboardInterrupt()
         for sig in (signal.SIGTERM, signal.SIGHUP): signal.signal(sig, interrupted)
     os.chdir(DEPLOY)
+    if args.action == 'refresh-guards':
+        lock_path = DEPLOY / '.rollout.lock'
+        try:
+            held, expected = os.fstat(9), lock_path.stat()
+            inherited = (held.st_dev,held.st_ino) == (expected.st_dev,expected.st_ino)
+        except OSError:
+            inherited = False
+        if inherited:
+            # Share rollout's inherited descriptor rather than deadlocking it.
+            fcntl.flock(9,fcntl.LOCK_EX | fcntl.LOCK_NB); refresh_guards()
+        else:
+            with lock_path.open('a') as lock:
+                fcntl.flock(lock,fcntl.LOCK_EX | fcntl.LOCK_NB); refresh_guards()
+        return
     project, config = project_config()
     if args.action == 'plan':
         for row in inspect_sources(config): print(f'{row["logical"]}: {row["old"]} ({"existing" if row["source"] else "not yet created"})')
