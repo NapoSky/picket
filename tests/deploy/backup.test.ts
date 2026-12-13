@@ -116,12 +116,22 @@ describe('deployment backups', () => {
   ])('passes the deployment user identity dynamically from %s (%s), leaving .env untouched', async (script, arg) => {
     const dotenv = 'PICKET_IMAGE=existing-image\nPICKET_BACKUP_UID=9999\nPICKET_BACKUP_GID=9999\n';
     await writeFile(join(deploy, '.env'), dotenv);
+    delete env.PICKET_BACKUP_UID;
+    delete env.PICKET_BACKUP_GID;
     await run(script, arg);
     const identities = (await readFile(env.TEST_IDENTITIES!, 'utf8')).trim().split('\n');
     expect(identities.length).toBeGreaterThan(0);
     expect(new Set(identities)).toEqual(new Set([`${process.getuid!()}:${process.getgid!()}`]));
     expect(await readFile(join(deploy, '.env'), 'utf8')).toBe(dotenv);
     if (arg === 'start') expect(await calls()).toEqual(['compose up -d --no-deps backup']);
+  });
+
+  it('keeps the deployment owner supplied by root volume maintenance instead of replacing it with the caller', async () => {
+    env.PICKET_BACKUP_UID = String(process.getuid!() + 10000);
+    env.PICKET_BACKUP_GID = String(process.getgid!() + 10000);
+    await run('backup.sh', 'pre-migration');
+    expect((await readFile(env.TEST_IDENTITIES!, 'utf8')).trim()).toBe(`${env.PICKET_BACKUP_UID}:${env.PICKET_BACKUP_GID}`);
+    expect(await calls()).toContain('compose run --rm -T --no-deps backup pre-migration');
   });
 
   it.each(['FAIL_DUMP', 'FAIL_ENCRYPT'])('aborts before migration when %s fails, and removes partial archives', async (failure) => {

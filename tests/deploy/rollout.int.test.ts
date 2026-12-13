@@ -75,3 +75,33 @@ it('keeps the PostgreSQL container, start time and data through a rollout despit
     await rm(directory, { recursive: true, force: true });
   }
 }, 90_000);
+
+it('writes backups as the supplied deployment owner on an existing private volume with all capabilities dropped', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'picket-backup-owner-test-'));
+  const project = 'picket-backup-owner-' + randomBytes(6).toString('hex');
+  const image = composeImages().postgres!;
+  const volume = project + '-data';
+  const uid = String(process.getuid!() + 10000), gid = String(process.getgid!() + 10000);
+  try {
+    await cp(resolve('deploy/backup.sh'), join(directory, 'backup.sh'));
+    await writeFile(join(directory, 'compose.yml'), JSON.stringify({ name: project, services: {
+      backup: { image, network_mode: 'none', cap_drop: ['ALL'],
+        user: '${PICKET_BACKUP_UID}:${PICKET_BACKUP_GID}', volumes: ['data:/backups'],
+        entrypoint: ['sh', '-c', 'chmod 700 /backups && touch /backups/verified-owner && id -u'],
+      },
+    }, volumes: { data: { name: volume } } }));
+    await execute('docker', ['volume', 'create', volume]);
+    await execute('docker', ['run', '--rm', '--network', 'none', '--mount', `type=volume,source=${volume},target=/backups`,
+      '--entrypoint', 'sh', image, '-c', 'chown "$1:$2" /backups && chmod 700 /backups', 'setup', uid, gid]);
+    const result = await execute('sh', [join(directory, 'backup.sh'), 'pre-migration'], {
+      env: { ...process.env, PICKET_BACKUP_UID: uid, PICKET_BACKUP_GID: gid },
+    });
+    expect(result.stdout.trim()).toBe(uid);
+  } finally {
+    await execute('docker', ['compose', '--file', join(directory, 'compose.yml'), 'down', '--volumes', '--remove-orphans'], {
+      env: { ...process.env, PICKET_BACKUP_UID: uid, PICKET_BACKUP_GID: gid },
+    }).catch(() => undefined);
+    await execute('docker', ['volume', 'rm', volume]).catch(() => undefined);
+    await rm(directory, { recursive: true, force: true });
+  }
+}, 60_000);

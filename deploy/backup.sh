@@ -3,9 +3,10 @@
 set -eu
 cd "$(dirname "$0")"
 
-# Supply the deployment user's identity to Compose at runtime, without editing .env.
-PICKET_BACKUP_UID="$(id -u)"
-PICKET_BACKUP_GID="$(id -g)"
+# Root volume maintenance supplies the deployment owner's identity explicitly.
+# Other calls use the caller's identity, taking precedence over .env defaults.
+PICKET_BACKUP_UID="${PICKET_BACKUP_UID:-$(id -u)}"
+PICKET_BACKUP_GID="${PICKET_BACKUP_GID:-$(id -g)}"
 export PICKET_BACKUP_UID PICKET_BACKUP_GID
 
 case "${1:-daily}" in
