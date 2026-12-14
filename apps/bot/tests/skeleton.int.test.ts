@@ -327,7 +327,7 @@ describe('todolists end to end: signed HTTP -> pipeline -> Postgres lock -> Disc
   const submit = (app: ReturnType<typeof replica>, content: string, extra: Record<string, unknown> = {}) =>
     post(app, {
       type: 5,
-      data: { custom_id: 'td:1:create', components: [{ type: 1, components: [{ type: 4, custom_id: 'content', value: content }] }] },
+      data: { custom_id: 'td:1:create_v2', components: [{ type: 1, components: [{ type: 4, custom_id: 'content', value: content }] }] },
       ...extra,
     });
   const click = (app: ReturnType<typeof replica>, message: string, index: number, extra: Record<string, unknown> = {}) =>
@@ -344,8 +344,21 @@ describe('todolists end to end: signed HTTP -> pipeline -> Postgres lock -> Disc
 
   it('opens the creation modal for a plain member', async () => {
     const app = replica();
-    expect(await create(app)).toMatchObject({ type: 9, data: { custom_id: 'td:1:create' } });
+    expect(await create(app)).toMatchObject({ type: 9, data: { custom_id: 'td:1:create_v2' } });
     await drain(app);
+  });
+
+
+  it('TEMPORARY V1: accepts an old text-only form over signed HTTP and creates a V2 message', async () => {
+    const app = replica();
+    expect(await post(app, { type: 5, data: { custom_id: 'td:1:create', components: [
+      { type: 1, components: [{ type: 4, custom_id: 'content', value: 'A・Legacy form' }] },
+    ] } })).toEqual({ type: 5, data: { flags: 64 } });
+    await drain(app);
+    const created = posted().at(-1)!;
+    expect(created.view.panel).toBeDefined();
+    expect(created.view.embeds).toEqual([]);
+    messaging.remove(channel, created.id);
   });
 
   it('creates a list: acknowledged at once, posted publicly, confirmed privately', async () => {

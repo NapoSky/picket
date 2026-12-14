@@ -47,6 +47,19 @@ Un tiret seul (`- Caisses`) reste du texte libre et ne crée pas de bouton.
 Le bot doit pouvoir **Voir le salon**, **Envoyer des messages** (ou **Envoyer des messages dans les fils**) et
 **Intégrer des liens**. PICKET vous indique une permission manquante avant d'ouvrir le formulaire.
 
+## Ajouter des images
+
+Le formulaire propose aussi **Image en haut (facultatif)** et **Image en bas (facultatif)**. Utilisez l'un des
+champs, les deux ou aucun. Chaque champ accepte une image PNG, JPEG, GIF ou WebP, de 10 Mio au maximum et dans la
+limite d'envoi Discord du canal. Le bot doit aussi pouvoir **Joindre des fichiers** si vous ajoutez une image.
+
+L'image du haut apparaît au début du contenu du premier message. Celle du bas apparaît après la dernière tâche
+du dernier message, avant ses boutons. Elles restent sur ces messages : terminer leur page les supprime avec le
+message, même si d'autres pages ont encore des tâches. Elles ne sont ni déplacées ni répétées sur les autres pages.
+
+Les nouvelles listes utilisent le nouveau format avec ou sans image. Les listes déjà publiées restent
+utilisables pendant la période de compatibilité.
+
 ## Suivre le travail ensemble
 
 Un clic coche une tâche ou retire une unité de sa quantité. Le message se met à jour pour tout le monde, sans message
@@ -89,6 +102,10 @@ Une grande liste est répartie automatiquement sur plusieurs messages, avec un r
 se termine et se supprime indépendamment des autres. La confirmation indique la page terminée ; elle ne signifie pas
 que toutes les pages de la liste sont finies. Les titres de catégorie sont répétés si une catégorie continue sur la
 page suivante.
+
+Une très longue note peut aussi continuer dans un message sans boutons. PICKET lie cette suite à sa page de
+tâches et la supprime lorsque cette page est terminée. Tout votre texte est conservé, dans la limite des
+4 000 caractères du formulaire.
 
 Un officier peut désactiver Todolists dans `/picket settings`. Les messages restent dans Discord, mais leurs boutons
 ne fonctionnent plus tant que le module est désactivé. Les droits sont revérifiés à chaque clic.
@@ -189,7 +206,7 @@ ajouter des tâches à une liste publiée : créez une nouvelle liste si vous de
 
 ## Ce que PICKET stocke
 
-**Le texte des tâches, les catégories, les rappels et la progression vivent dans les messages Discord.** PICKET ne les
+**Le texte des tâches, les catégories, les rappels, les images et la progression vivent dans les messages Discord.** PICKET ne les
 enregistre pas dans sa base de données. Supprimer un message supprime donc cette page de la liste.
 
 PICKET conserve toutefois des **métadonnées de création** : identifiants du serveur, du créateur, du canal et des

@@ -2,7 +2,8 @@ import { DiscordApiError, type DiscordErrorReason, type Messaging } from '@picke
 import { LockTimeoutError, type KeyedLock } from '@picket/coordination';
 import type { ChannelId, MessageId } from '@picket/kernel';
 import { tickItem } from '../domain/tick';
-import { itemButtons } from './create-todolist';
+import { readComponentPage, updateComponentPage } from './page-view';
+import { itemButtons, readLegacyPage, updateLegacyPage } from './legacy-page'; // TEMPORARY V1
 
 export type TickResult =
   | { readonly kind: 'updated' }
@@ -53,30 +54,29 @@ export class TickTodolistItem {
 
   async #tick(channelId: ChannelId, messageId: MessageId, index: number): Promise<TickResult> {
     const message = await this.#messaging.fetch(channelId, messageId);
-    const embed = message.embeds[0];
-    if (embed === undefined || embed.description === null || embed.description === '') return { kind: 'unreadable' };
+    // TEMPORARY V1 COMPATIBILITY: retire only readLegacyPage/updateLegacyPage and this fallback.
+    // V2 keeps td:1 button IDs and the shared tick/lock/completion logic below.
+    const state = message.panel ? readComponentPage(message) : readLegacyPage(message);
+    if (!state) return { kind: 'unreadable' };
 
-    const outcome = tickItem(embed.description, index);
+    const outcome = tickItem(state.description, index);
     if (outcome.kind === 'not_found') return { kind: 'already_done' };
 
-    const position = footerPosition(embed.footer);
+    const position = footerPosition(state.footer);
     if (outcome.kind === 'completed') {
+      for (const linkedId of state.linkedPages) {
+        if (linkedId === messageId) continue;
+        try { await this.#messaging.delete(channelId, linkedId); }
+        catch (error) { if (!(error instanceof DiscordApiError) || error.reason !== 'unknown_message') throw error; }
+      }
       await this.#messaging.delete(channelId, messageId);
       return { kind: 'completed', ...position };
     }
 
-    // Preserve the message's title, footer and color, regardless of the clicking user's locale.
-    await this.#messaging.edit(channelId, messageId, {
-      embeds: [
-        {
-          ...(embed.title !== null ? { title: embed.title } : {}),
-          description: outcome.description,
-          ...(embed.footer !== null ? { footer: embed.footer } : {}),
-          ...(embed.color !== null ? { color: embed.color } : {}),
-        },
-      ],
-      buttons: itemButtons(outcome.openIndexes),
-    });
+    // TEMPORARY V1: remove only the updateLegacyPage alternative; keep the V2 edit and shared lifecycle.
+    await this.#messaging.edit(channelId, messageId, message.panel
+      ? updateComponentPage(message, outcome.description, outcome.openIndexes, state.linkedPages)
+      : updateLegacyPage(state, outcome.description, itemButtons(outcome.openIndexes)));
     return { kind: 'updated' };
   }
 }

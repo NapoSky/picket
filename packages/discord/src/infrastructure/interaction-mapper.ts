@@ -17,7 +17,7 @@ import {
   ok,
   type Result,
 } from '@picket/kernel';
-import type { IncomingInteraction, InteractionKind, MessageRef, OptionValue } from '../application/interaction';
+import type { IncomingInteraction, InteractionKind, MessageRef, OptionValue, UploadedAttachment } from '../application/interaction';
 
 export class InvalidInteractionError extends DomainError {
   readonly code = 'invalid_interaction';
@@ -60,16 +60,40 @@ function parseModalFields(components: unknown): Record<string, string> {
   const fields: Record<string, string> = {};
   const visit = (node: unknown): void => {
     if (typeof node !== 'object' || node === null) return;
-    const candidate = node as { custom_id?: unknown; value?: unknown; values?: unknown; components?: unknown; component?: unknown };
+    const candidate = node as { type?: unknown; custom_id?: unknown; value?: unknown; values?: unknown; components?: unknown; component?: unknown };
     if (typeof candidate.custom_id === 'string' && typeof candidate.value === 'string') {
       fields[candidate.custom_id] = candidate.value;
     }
-    if (typeof candidate.custom_id === 'string' && Array.isArray(candidate.values) && candidate.values.length === 1 && typeof candidate.values[0] === 'string') fields[candidate.custom_id] = candidate.values[0];
+    if (candidate.type !== 19 && typeof candidate.custom_id === 'string' && Array.isArray(candidate.values) && candidate.values.length === 1 && typeof candidate.values[0] === 'string') fields[candidate.custom_id] = candidate.values[0];
     if (Array.isArray(candidate.components)) candidate.components.forEach(visit);
     visit(candidate.component);
   };
   if (Array.isArray(components)) components.forEach(visit);
   return fields;
+}
+
+/** Only file-upload leaves resolve attachments; never accept arbitrary URL text fields as files. */
+function parseModalUploads(components: unknown, resolved: Readonly<Record<string, { id: string; filename: string; url: string; size: number; content_type?: string }>>): IncomingInteraction['uploadedFiles'] | null {
+  const uploads: Record<string, UploadedAttachment[]> = {};
+  let valid = true;
+  const visit = (node: unknown): void => {
+    if (typeof node !== 'object' || node === null) return;
+    const value = node as { type?: unknown; custom_id?: unknown; values?: unknown; component?: unknown; components?: unknown };
+    if (value.type === 19) {
+      if (typeof value.custom_id !== 'string' || !Array.isArray(value.values)) { valid = false; return; }
+      const files: UploadedAttachment[] = [];
+      for (const id of value.values) {
+        const file = typeof id === 'string' ? resolved[id] : undefined;
+        if (!file || file.id !== id || !Number.isSafeInteger(file.size) || file.size < 0 || typeof file.url !== 'string' || typeof file.filename !== 'string') { valid = false; continue; }
+        files.push({ id: file.id, filename: file.filename, url: file.url, size: file.size, contentType: file.content_type ?? null });
+      }
+      uploads[value.custom_id] = files;
+    }
+    if (Array.isArray(value.components)) value.components.forEach(visit);
+    visit(value.component);
+  };
+  if (Array.isArray(components)) components.forEach(visit);
+  return valid ? uploads : null;
 }
 
 function parseBigInt(value: string | undefined): bigint | null {
@@ -87,6 +111,7 @@ export function toIncomingInteraction(
   let customId: string | null = null;
   let message: MessageRef | null = null;
   let fields: Record<string, string> = {};
+  let uploadedFiles: IncomingInteraction['uploadedFiles'] = {};
   let componentKind: IncomingInteraction['componentKind'] = null;
   let selectedValues: string[] = [];
   const resolvedRoles: Record<string, { name: string }> = {};
@@ -124,6 +149,9 @@ export function toIncomingInteraction(
       kind = 'modal';
       customId = payload.data.custom_id;
       fields = parseModalFields(payload.data.components);
+      const uploads = parseModalUploads(payload.data.components, payload.data.resolved?.attachments ?? {});
+      if (uploads === null) return err(new InvalidInteractionError('Unresolved modal attachment'));
+      uploadedFiles = uploads;
       const messageId = MessageId.parse(payload.message?.id);
       const messageChannelId = ChannelId.parse(payload.message?.channel_id);
       if (messageId.ok && messageChannelId.ok) message = { id: messageId.value, channelId: messageChannelId.value };
@@ -181,6 +209,7 @@ export function toIncomingInteraction(
     customId,
     message,
     fields,
+    uploadedFiles,
     componentKind,
     selectedValues,
     resolvedRoles,

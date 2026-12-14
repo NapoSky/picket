@@ -79,7 +79,8 @@
   "discordPermissions": {
     "viewChannel": "Voir le salon",
     "sendMessages": "Envoyer des messages",
-    "embedLinks": "Intégrer des liens"
+    "embedLinks": "Intégrer des liens",
+    "attachFiles": "Joindre des fichiers"
   },
   "todolist": {
     "title": "📋 Todolist",
@@ -87,7 +88,9 @@
     "modal": {
       "title": "Nouvelle todolist",
       "label": "Items (un par ligne)",
-      "placeholder": "__Prépa__\nA・Caisses (x2)\n🇧- Camions\nLe texte libre reste tel quel"
+      "placeholder": "__Prépa__\nA・Caisses (x2)\n🇧- Camions\nLe texte libre reste tel quel",
+      "topImage": "Image en haut (facultatif)",
+      "bottomImage": "Image en bas (facultatif)"
     },
     "created": {
       "one": "Todolist publiée.",
@@ -109,7 +112,10 @@
       "cannotEdit": "Je n'ai pas pu mettre cette liste à jour. Vérifiez mes permissions dans ce canal.",
       "unreadable": "Cette liste n'est plus lisible. Supprimez-la et créez-en une nouvelle.",
       "busy": "Cette liste est occupée. Réessayez.",
-      "noChannel": "Ce canal ne peut pas accueillir de todolist."
+      "noChannel": "Ce canal ne peut pas accueillir de todolist.",
+      "invalidImage": "Choisissez au maximum une image PNG, JPEG, GIF ou WebP par champ.",
+      "imageTooLarge": "Chaque image doit faire au maximum {{max}} Mio.",
+      "imageUnavailable": "Je n'ai pas pu récupérer une image. Veuillez la joindre à nouveau."
     }
   },
   "timers": {

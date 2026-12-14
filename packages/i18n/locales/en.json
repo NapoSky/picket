@@ -79,7 +79,8 @@
   "discordPermissions": {
     "viewChannel": "View Channel",
     "sendMessages": "Send Messages",
-    "embedLinks": "Embed Links"
+    "embedLinks": "Embed Links",
+    "attachFiles": "Attach Files"
   },
   "todolist": {
     "title": "📋 Todolist",
@@ -87,7 +88,9 @@
     "modal": {
       "title": "New todolist",
       "label": "Items (one per line)",
-      "placeholder": "__Prep__\nA・Crates (x2)\n🇧- Trucks\nFree text stays as written"
+      "placeholder": "__Prep__\nA・Crates (x2)\n🇧- Trucks\nFree text stays as written",
+      "topImage": "Top image (optional)",
+      "bottomImage": "Bottom image (optional)"
     },
     "created": {
       "one": "Todolist posted.",
@@ -109,7 +112,10 @@
       "cannotEdit": "I could not update this list. Check my permissions in this channel.",
       "unreadable": "This list can no longer be read. Delete it and create a new one.",
       "busy": "This list is busy. Please try again.",
-      "noChannel": "This channel cannot hold a todolist."
+      "noChannel": "This channel cannot hold a todolist.",
+      "invalidImage": "Choose at most one PNG, JPEG, GIF or WebP image per field.",
+      "imageTooLarge": "Each image must be at most {{max}} MiB.",
+      "imageUnavailable": "I could not retrieve an image. Please upload it again."
     }
   },
   "timers": {

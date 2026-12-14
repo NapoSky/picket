@@ -46,6 +46,19 @@ does not create a button.
 The bot needs **View Channel**, **Send Messages** (or **Send Messages in Threads**) and **Embed Links**. PICKET points
 out a missing permission before opening the form.
 
+## Add images
+
+The form also offers **Top image (optional)** and **Bottom image (optional)**. Choose either, both, or leave them
+empty. Each field accepts one PNG, JPEG, GIF or WebP image, up to 10 MiB and within Discord's upload limit for that
+channel. The bot also needs **Attach Files** when you supply an image.
+
+The top image appears at the start of the first message's content. The bottom image appears after the last task
+in the last message, before its buttons. The images stay on those messages: completing their page removes them
+with the message, even if other pages still have tasks. They are never moved or repeated on other pages.
+
+New lists use the new presentation with or without images. Previously published lists keep working during the
+compatibility period.
+
 ## Working through the list together
 
 A click ticks a task or reduces its quantity by one. The message updates for everyone, without a private confirmation
@@ -87,6 +100,9 @@ wait for the other person to finish clicking.
 A large list is automatically split across messages, with a marker such as **📋 2/3**. Each page is completed and
 deleted independently. The confirmation tells you which page is done; it does not mean every page is finished.
 Category titles are repeated when a category continues on the next page.
+
+A very long note can also continue in a message without buttons. PICKET links that continuation to its task page
+and removes it when that page is complete. All of your text is kept, within the form's 4,000-character limit.
 
 An officer can disable Todo lists in `/picket settings`. Messages stay in Discord, but their buttons stop working
 while the module is disabled. Access is checked again for every click.
@@ -186,7 +202,7 @@ published list: create a new list if you need to change its content.
 
 ## What PICKET stores
 
-**Task text, categories, reminders and progress live in Discord messages.** PICKET does not save them in its database.
+**Task text, categories, reminders, images and progress live in Discord messages.** PICKET does not save them in its database.
 Deleting a message therefore deletes that page of the list.
 
 PICKET does keep **creation metadata**: server, creator, channel and published message identifiers, creation time and

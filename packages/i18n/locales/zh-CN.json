@@ -79,7 +79,8 @@
   "discordPermissions": {
     "viewChannel": "查看频道",
     "sendMessages": "发送消息",
-    "embedLinks": "嵌入链接"
+    "embedLinks": "嵌入链接",
+    "attachFiles": "附加文件"
   },
   "todolist": {
     "title": "📋 待办清单",
@@ -87,7 +88,9 @@
     "modal": {
       "title": "新建待办清单",
       "label": "清单项目（每行一项）",
-      "placeholder": "__准备工作__\nA・物资箱（x2）\n🇧- 卡车\n普通文本会原样保留"
+      "placeholder": "__准备工作__\nA・物资箱（x2）\n🇧- 卡车\n普通文本会原样保留",
+      "topImage": "顶部图片（可选）",
+      "bottomImage": "底部图片（可选）"
     },
     "created": {
       "one": "待办清单已发布。",
@@ -109,7 +112,10 @@
       "cannotEdit": "无法更新此清单。请检查我的频道权限。",
       "unreadable": "此清单已无法读取。请删除后重新创建。",
       "busy": "此清单正在处理中，请重试。",
-      "noChannel": "此频道不支持待办清单。"
+      "noChannel": "此频道不支持待办清单。",
+      "invalidImage": "每个字段最多选择一张 PNG、JPEG、GIF 或 WebP 图片。",
+      "imageTooLarge": "每张图片不能超过 {{max}} MiB。",
+      "imageUnavailable": "无法获取图片，请重新上传。"
     }
   },
   "timers": {

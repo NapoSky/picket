@@ -1,12 +1,13 @@
-import { DiscordApiError, type ButtonView, type DiscordErrorReason, type MessageView, type Messaging } from '@picket/discord';
+import { DiscordApiError, type DiscordErrorReason, type MessageView, type Messaging, type PanelContent } from '@picket/discord';
 import { err, ok, type ChannelId, type MessageId, type Result } from '@picket/kernel';
-import { letterEmoji } from '../domain/constants';
-import { layoutPages, type LayoutError } from '../domain/layout';
+import { ITEMS_PER_PAGE, MAX_ITEMS } from '../domain/constants';
+import { layoutComponentPages } from '../domain/component-layout';
+import type { LayoutError } from '../domain/layout';
 import { parseTodolist, type ParseError } from '../domain/parser';
-import { itemCustomId } from './custom-ids';
 import { openItemIndexes } from '../domain/tick';
+import { TODOLIST_COLOR, TODO_COMPONENT, updateComponentPage, withPageImages, type TodolistImages } from './page-view';
 
-export const TODOLIST_COLOR = 0x5865f2;
+export { TODOLIST_COLOR } from './page-view';
 
 /** Text already translated by presentation. */
 export interface PageTexts {
@@ -16,6 +17,7 @@ export interface PageTexts {
 
 export interface PreparedTodolist {
   readonly pages: readonly MessageView[];
+  readonly continuations?: readonly { readonly owner: number; readonly pages: readonly number[] }[];
 }
 
 export type PrepareError = ParseError | LayoutError;
@@ -24,29 +26,6 @@ export interface PublishFailure {
   readonly reason: DiscordErrorReason;
   /** Pages published before failure; removed on a best-effort basis. */
   readonly rolledBack: number;
-}
-
-export function itemButtons(openIndexes: readonly number[]): readonly ButtonView[] {
-  return openIndexes.map((index) => ({ customId: itemCustomId(index), emoji: letterEmoji(index) }));
-}
-
-export function buildPageView(
-  description: string,
-  texts: PageTexts,
-  position: { readonly page: number; readonly total: number } | null,
-  openIndexes: readonly number[],
-): MessageView {
-  return {
-    embeds: [
-      {
-        title: texts.title,
-        description,
-        ...(position !== null && position.total > 1 ? { footer: texts.footer(position.page, position.total) } : {}),
-        color: TODOLIST_COLOR,
-      },
-    ],
-    buttons: itemButtons(openIndexes),
-  };
 }
 
 export class CreateTodolist {
@@ -60,21 +39,46 @@ export class CreateTodolist {
   prepare(text: string, texts: PageTexts): Result<PreparedTodolist, PrepareError> {
     const parsed = parseTodolist(text);
     if (!parsed.ok) return parsed;
-    const laidOut = layoutPages(parsed.value);
-    if (!laidOut.ok) return laidOut;
-    const total = laidOut.value.length;
+    // Include header/footer and every possible strike-through when paginating new V2 lists.
+    const overhead = texts.title.length + 3 + Math.max(texts.footer(1, 1).length, texts.footer(MAX_ITEMS * 2, MAX_ITEMS * 2).length);
+    if (4000 - overhead - ITEMS_PER_PAGE * 3 < 512) return err({ code: 'too_long_to_render' });
+    const pages = layoutComponentPages(parsed.value, 4000 - overhead - ITEMS_PER_PAGE * 3);
+    const owners = new Map<number, number[]>();
+    pages.forEach((page, index) => {
+      if (page.owner === undefined) return;
+      const indexes = owners.get(page.owner) ?? [];
+      indexes.push(index); owners.set(page.owner, indexes);
+    });
     return ok({
-      pages: laidOut.value.map((page, index) =>
-        buildPageView(page.description, texts, { page: index + 1, total }, openItemIndexes(page.description)),
-      ),
+      pages: pages.map((page, index) => buildComponentPageView(page.description, texts, index + 1, pages.length, openItemIndexes(page.description))),
+      ...(owners.size ? { continuations: [...owners].map(([owner, indexes]) => ({ owner, pages: indexes })) } : {}),
     });
   }
 
   /** Publish pages in order; on failure remove those already published to avoid a truncated list. */
-  async publish(channelId: ChannelId, prepared: PreparedTodolist): Promise<Result<readonly MessageId[], PublishFailure>> {
+  async publish(channelId: ChannelId, prepared: PreparedTodolist, images: TodolistImages = {}): Promise<Result<readonly MessageId[], PublishFailure>> {
     const posted: MessageId[] = [];
+    const pages = prepared.pages.map((page, index) => withPageImages(page, {
+      ...(index === 0 && images.top ? { top: images.top } : {}),
+      ...(index === prepared.pages.length - 1 && images.bottom ? { bottom: images.bottom } : {}),
+    }));
+    const owners = new Set(prepared.continuations?.map(group => group.owner));
     try {
-      for (const page of prepared.pages) posted.push(await this.#messaging.send(channelId, page));
+      for (const [index, page] of pages.entries()) {
+        // The text continuations may be posted after their owner. Keep its controls disabled until
+        // all IDs are known, avoiding a completion race that could leave orphaned note messages.
+        const view = owners.has(index) && page.panel ? { ...page, panel: { ...page.panel, components: page.panel.components.map(component => component.kind === 'buttons'
+          ? { ...component, buttons: component.buttons.map(button => ({ ...button, disabled: true })) } : component) } } : page;
+        posted.push(await this.#messaging.send(channelId, view));
+      }
+      for (const group of prepared.continuations ?? []) {
+        const id = posted[group.owner]!;
+        const message = await this.#messaging.fetch(channelId, id);
+        const page = pages[group.owner]!;
+        const body = page.panel?.components.find(component => component.id === TODO_COMPONENT.tasks);
+        if (body?.kind !== 'text') throw new Error('Missing continuation owner');
+        await this.#messaging.edit(channelId, id, updateComponentPage(message, body.text, openItemIndexes(body.text), group.pages.map(index => posted[index]!)));
+      }
       return ok(posted);
     } catch (error) {
       let rolledBack = 0;
@@ -83,11 +87,21 @@ export class CreateTodolist {
           await this.#messaging.delete(channelId, id);
           rolledBack += 1;
         } catch {
-          // Best effort: a message left in place is a valid page, not corrupted state.
+          // Best effort: report publication failure even if an incomplete page cannot be removed.
         }
       }
       if (error instanceof DiscordApiError) return err({ reason: error.reason, rolledBack });
       throw error;
     }
   }
+}
+
+function buildComponentPageView(description: string, texts: PageTexts, page: number, total: number, indexes: readonly number[]): MessageView {
+  const components: PanelContent[] = [
+    { kind: 'text', id: TODO_COMPONENT.title, text: `## ${texts.title}` },
+    { kind: 'text', id: TODO_COMPONENT.tasks, text: description },
+    ...(total > 1 ? [{ kind: 'text' as const, id: TODO_COMPONENT.footer, text: texts.footer(page, total) }] : []),
+  ];
+  const view = { embeds: [], buttons: [], panel: { id: TODO_COMPONENT.container, accentColor: TODOLIST_COLOR, components } };
+  return updateComponentPage(view, description, indexes);
 }

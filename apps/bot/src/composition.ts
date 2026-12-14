@@ -100,12 +100,14 @@ import {
   type TimerUseCaseDeps,
 } from '@picket/timers';
 import { latestRetentionSchedule } from './retention-schedule';
+import { DiscordImageDownloads, type ImageDownloads } from '@picket/discord';
 import { buildStatsRefreshJob } from './stats-schedule';
 import { ConfigureWarLog, FoxholeApi, PostgresWarStore, PublishWarLog, WARLOG_ROOT, WarPoller, createWarLogSettingsPanel } from '@picket/warlog';
 import { createStatsPanel,DiskVoiceBuffer,PostgresStatsStore,STATS_ROOT,VoiceCollector,type DurableVoiceBuffer } from '@picket/stats';
 
 /** Discord REST access: only the interaction server needs it. */
 export interface DiscordPorts {
+  readonly images?: ImageDownloads;
   readonly messaging: Messaging;
   readonly replies: InteractionReplies;
   readonly guildRoles?: GuildRoles;
@@ -216,7 +218,7 @@ function guildModule(db: Db, options: CompositionOptions, logger: Logger): Featu
       ...statsPanel.families,
       warPanel.family,
       timerPanel.family,
-      todolistFamily({ create: new CreateTodolist(messaging), tick: new TickTodolistItem(messaging, options.locks ?? new PostgresKeyedLock(db)),
+      todolistFamily({ create: new CreateTodolist(messaging), images: options.discord?.images ?? new DiscordImageDownloads(), tick: new TickTodolistItem(messaging, options.locks ?? new PostgresKeyedLock(db)),
         created: { record: (input) => new PostgresGuildAuditRepository(db).recordTodolist(input) },
       }),
       timersFamily({

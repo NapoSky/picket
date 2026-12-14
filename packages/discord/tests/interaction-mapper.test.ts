@@ -17,6 +17,29 @@ const base = {
 const asPayload = (value: Record<string, unknown>) => value as unknown as APIInteraction;
 
 describe('toIncomingInteraction', () => {
+  it('resolves file uploads by field without treating attachment IDs as text input', () => {
+    const result = toIncomingInteraction(asPayload({ ...base, type: 5, data: {
+      custom_id: 'td:1:create', components: [
+        { type: 18, component: { type: 4, custom_id: 'content', value: 'A・a' } },
+        { type: 18, component: { type: 19, custom_id: 'top_image', values: ['800000000000000042'] } },
+        { type: 18, component: { type: 19, custom_id: 'bottom_image', values: [] } },
+      ], resolved: { attachments: { '800000000000000042': {
+        id: '800000000000000042', filename: 'map.png', url: 'https://cdn.discordapp.com/ephemeral-attachments/1/2/map.png', size: 12, content_type: 'image/png',
+      } } },
+    } }));
+    expect(result.ok).toBe(true); if (!result.ok) return;
+    expect(result.value.fields).toEqual({ content: 'A・a' });
+    expect(result.value.uploadedFiles).toEqual({ top_image: [{
+      id: '800000000000000042', filename: 'map.png', url: 'https://cdn.discordapp.com/ephemeral-attachments/1/2/map.png', size: 12, contentType: 'image/png',
+    }], bottom_image: [] });
+  });
+
+  it('rejects an unresolved upload rather than silently publishing without the requested image', () => {
+    const result = toIncomingInteraction(asPayload({ ...base, type: 5, data: { custom_id: 'td:1:create', components: [
+      { type: 18, component: { type: 19, custom_id: 'top_image', values: ['800000000000000042'] } },
+    ] } }));
+    expect(result.ok).toBe(false);
+  });
   it('normalizes the Discord attachment limit and uses a safe fallback for old payloads', () => {
     const payload = { ...base, type: 2, data: { name: 'picket', type: 1 } };
     const current = toIncomingInteraction(asPayload({ ...payload, attachment_size_limit: 5242880 }));

@@ -79,7 +79,8 @@
   "discordPermissions": {
     "viewChannel": "Kanal ansehen",
     "sendMessages": "Nachrichten senden",
-    "embedLinks": "Links einbetten"
+    "embedLinks": "Links einbetten",
+    "attachFiles": "Dateien anhängen"
   },
   "todolist": {
     "title": "📋 Aufgabenliste",
@@ -87,7 +88,9 @@
     "modal": {
       "title": "Neue Aufgabenliste",
       "label": "Aufgaben (eine pro Zeile)",
-      "placeholder": "__Vorbereitung__\nA・Kisten (x2)\n🇧- Lkw\nFreitext bleibt unverändert"
+      "placeholder": "__Vorbereitung__\nA・Kisten (x2)\n🇧- Lkw\nFreitext bleibt unverändert",
+      "topImage": "Bild oben (optional)",
+      "bottomImage": "Bild unten (optional)"
     },
     "created": {
       "one": "Aufgabenliste veröffentlicht.",
@@ -109,7 +112,10 @@
       "cannotEdit": "Ich konnte diese Liste nicht aktualisieren. Prüfe meine Berechtigungen in diesem Kanal.",
       "unreadable": "Diese Liste kann nicht mehr gelesen werden. Lösche sie und erstelle eine neue.",
       "busy": "Diese Liste wird gerade bearbeitet. Bitte versuche es erneut.",
-      "noChannel": "In diesem Kanal kann keine Aufgabenliste erstellt werden."
+      "noChannel": "In diesem Kanal kann keine Aufgabenliste erstellt werden.",
+      "invalidImage": "Wähle pro Feld höchstens ein PNG-, JPEG-, GIF- oder WebP-Bild.",
+      "imageTooLarge": "Jedes Bild darf höchstens {{max}} MiB groß sein.",
+      "imageUnavailable": "Ich konnte ein Bild nicht abrufen. Bitte lade es erneut hoch."
     }
   },
   "timers": {

@@ -1,5 +1,7 @@
 import {
   ephemeral,
+  ImageDownloadError, MAX_IMAGE_BYTES, SUPPORTED_IMAGE_EXTENSIONS, validImageUpload,
+  type ImageDownloads, type MessageFile,
   type CommandEntry,
   type ComponentFamily,
   type ComponentHandler,
@@ -11,7 +13,9 @@ import type { CreateTodolist, PageTexts, PrepareError } from '../../application/
 import type { TodolistCreationObserver } from '../../application/todolist-creation-observer';
 import {
   CONTENT_FIELD_ID,
-  CREATE_MODAL_PAYLOAD,
+  TOP_IMAGE_FIELD_ID, BOTTOM_IMAGE_FIELD_ID,
+  CREATE_MODAL_PAYLOAD, // TEMPORARY V1: old open forms only; new forms always use create_v2.
+  CREATE_V2_MODAL_PAYLOAD,
   TODOLIST_NAMESPACE,
   TODOLIST_VERSION,
   createModalCustomId,
@@ -30,6 +34,7 @@ const PERMISSION_KEYS: Readonly<Record<BotPermission, MessageKey>> = {
   view_channel: 'discordPermissions.viewChannel',
   send_messages: 'discordPermissions.sendMessages',
   embed_links: 'discordPermissions.embedLinks',
+  attach_files: 'discordPermissions.attachFiles',
 };
 
 /** Discord message length limit. */
@@ -40,8 +45,8 @@ const pageTexts = (t: T): PageTexts => ({
   footer: (page, total) => t('todolist.footer', { page, total }),
 });
 
-function missingPermissionsReply(appPermissions: bigint | null, t: T): Reply | null {
-  const missing = missingBotPermissions(appPermissions);
+function missingPermissionsReply(appPermissions: bigint | null, t: T, withFiles = false): Reply | null {
+  const missing = missingBotPermissions(appPermissions, withFiles);
   if (missing.length === 0) return null;
   return ephemeral(t('todolist.errors.missingPermissions', { missing: missing.map((permission) => t(PERMISSION_KEYS[permission])).join(', ') }));
 }
@@ -120,6 +125,8 @@ export function todolistCommands(): CommandEntry[] {
             required: true,
             maxLength: MAX_INPUT_LENGTH,
           },
+          { kind: 'fileUpload' as const, customId: TOP_IMAGE_FIELD_ID, label: t('todolist.modal.topImage'), required: false, maxFiles: 1, fileTypes: SUPPORTED_IMAGE_EXTENSIONS },
+          { kind: 'fileUpload' as const, customId: BOTTOM_IMAGE_FIELD_ID, label: t('todolist.modal.bottomImage'), required: false, maxFiles: 1, fileTypes: SUPPORTED_IMAGE_EXTENSIONS },
         ],
       };
     },
@@ -127,9 +134,10 @@ export function todolistCommands(): CommandEntry[] {
   return [create];
 }
 
-export function todolistFamily(deps: { create: CreateTodolist; tick: TickTodolistItem; created?: TodolistCreationObserver }): ComponentFamily {
+export function todolistFamily(deps: { create: CreateTodolist; tick: TickTodolistItem; images?: ImageDownloads; created?: TodolistCreationObserver }): ComponentFamily {
   const onModal: ComponentHandler = async ({ guildId, interaction, logger, payload, t }) => {
-    if (payload !== CREATE_MODAL_PAYLOAD) return ephemeral(t('errors.expired'));
+    // TEMPORARY V1: remove the CREATE_MODAL_PAYLOAD alternative after retirement, preserving V2.
+    if (payload !== CREATE_MODAL_PAYLOAD && payload !== CREATE_V2_MODAL_PAYLOAD) return ephemeral(t('errors.expired'));
     const channelId = interaction.channelId;
     if (channelId === null) return ephemeral(t('todolist.errors.noChannel'));
     // Permissions may have changed since the modal opened.
@@ -137,16 +145,49 @@ export function todolistFamily(deps: { create: CreateTodolist; tick: TickTodolis
     if (missing) return missing;
 
     const text = interaction.fields[CONTENT_FIELD_ID] ?? '';
+    // Accept old open forms too; every successful submission now creates a V2 list.
     const prepared = deps.create.prepare(text, pageTexts(t));
     // Reject immediately: no deferred waiting for invalid input.
     if (!prepared.ok) return ephemeral(prepared.error.code === 'empty' ? prepareErrorText(prepared.error, t) : withEcho(prepareErrorText(prepared.error, t), text, t));
+
+    const top = interaction.uploadedFiles[TOP_IMAGE_FIELD_ID] ?? [];
+    const bottom = interaction.uploadedFiles[BOTTOM_IMAGE_FIELD_ID] ?? [];
+    if (top.length > 1 || bottom.length > 1 || [...top, ...bottom].some(file => !validImageUpload(file))) return ephemeral(withEcho(t('todolist.errors.invalidImage'), text, t));
+    const hasImages = top.length + bottom.length > 0;
+    const maxBytes = Math.min(MAX_IMAGE_BYTES, interaction.attachmentSizeLimit);
+    if ([...top, ...bottom].some(file => file.size > maxBytes)) return ephemeral(withEcho(t('todolist.errors.imageTooLarge', { max: Math.round(maxBytes / 1024 / 1024 * 10) / 10 }), text, t));
+    if (hasImages) {
+      const missing = missingPermissionsReply(interaction.appPermissions, t, true);
+      if (missing) return missing;
+    }
 
     return {
       kind: 'deferred',
       ephemeral: true,
       update: false,
       run: async () => {
-        const published = await deps.create.publish(channelId, prepared.value);
+        const download = async (position: 'top' | 'bottom'): Promise<MessageFile | undefined> => {
+          const file = (position === 'top' ? top : bottom)[0];
+          if (!file) return undefined;
+          if (!deps.images) throw new ImageDownloadError('unavailable');
+          const image = await deps.images.download(file, maxBytes);
+          return { ...image, filename: `todolist-${position}.${image.filename.split('.').at(-1)}` };
+        };
+        let images: { top?: MessageFile; bottom?: MessageFile };
+        try {
+          const results = await Promise.allSettled([download('top'), download('bottom')]);
+          for (const result of results) if (result.status === 'rejected') throw result.reason;
+          const [upper, lower] = results;
+          images = {
+            ...(upper?.status === 'fulfilled' && upper.value ? { top: upper.value } : {}),
+            ...(lower?.status === 'fulfilled' && lower.value ? { bottom: lower.value } : {}),
+          };
+        } catch (error) {
+          if (!(error instanceof ImageDownloadError)) throw error;
+          const key = error.reason === 'invalid_image' ? 'todolist.errors.invalidImage' : error.reason === 'too_large' ? 'todolist.errors.imageTooLarge' : 'todolist.errors.imageUnavailable';
+          return ephemeral(withEcho(t(key, { max: Math.round(maxBytes / 1024 / 1024 * 10) / 10 }), text, t));
+        }
+        const published = await deps.create.publish(channelId, prepared.value, images);
         if (!published.ok) {
           logger.warn({ user_id: interaction.userId, channel_id: channelId, reason: published.error.reason }, 'todolist publication failed');
           const blocked = ['missing_permissions', 'missing_access', 'unknown_channel'].includes(published.error.reason);

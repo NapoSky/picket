@@ -11,7 +11,7 @@ function button(view: PanelButton) {
   return {
     type: ComponentType.Button as const,
     custom_id: view.customId,
-    label: clip(view.label, 80),
+    ...(view.label ? { label: clip(view.label, 80) } : {}),
     ...(view.emoji === undefined ? {} : { emoji: { name: view.emoji } }),
     style: ({ primary: ButtonStyle.Primary, secondary: ButtonStyle.Secondary, success: ButtonStyle.Success, danger: ButtonStyle.Danger } as const)[view.style ?? 'secondary'],
     ...(view.disabled === undefined ? {} : { disabled: view.disabled }),
@@ -25,6 +25,9 @@ function row(component: APIComponentInMessageActionRow): APIActionRowComponent<A
 function component(view: PanelContent): APIComponentInContainer {
   switch (view.kind) {
     case 'text': return { type: ComponentType.TextDisplay, content: clip(view.text, 4000) };
+    case 'mediaGallery':
+      if (view.items.length < 1 || view.items.length > 10) throw new RangeError('Invalid media gallery size');
+      return { type: ComponentType.MediaGallery, items: view.items.map(item => ({ media: { url: item.url }, ...(item.description ? { description: item.description } : {}), ...(item.spoiler !== undefined ? { spoiler: item.spoiler } : {}) })) };
     case 'separator': return { type: ComponentType.Separator, divider: true, spacing: 1 };
     case 'section': return {
       type: ComponentType.Section,
@@ -46,7 +49,8 @@ function component(view: PanelContent): APIComponentInContainer {
   }
 }
 
-export function toWirePanel(panel: PanelView) {
+export function toWirePanel(panel: PanelView, options: { readonly strictText?: boolean } = {}) {
+  if (options.strictText && panel.components.some(item => (item.kind === 'text' || item.kind === 'section') && item.text.length > 4000)) throw new RangeError('Panel text cannot be truncated');
   const customIds = new Set<string>();
   for (const item of panel.components) {
     const ids = item.kind === 'section' ? [item.button.customId]
@@ -67,7 +71,7 @@ export function toWirePanel(panel: PanelView) {
   return {
     flags: MessageFlags.IsComponentsV2,
     allowed_mentions: { parse: [] as never[] },
-    components: [{ type: ComponentType.Container as const, accent_color: panel.accentColor ?? 0x435768, components: panel.components.map(component) }],
+    components: [{ type: ComponentType.Container as const, ...(panel.id !== undefined ? { id: panel.id } : {}), accent_color: panel.accentColor ?? 0x435768, components: panel.components.map(item => ({ ...component(item), ...(item.id !== undefined ? { id: item.id } : {}) })) }],
   };
 }
 

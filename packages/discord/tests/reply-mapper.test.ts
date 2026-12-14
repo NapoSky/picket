@@ -2,6 +2,15 @@ import { InteractionResponseType, MessageFlags } from 'discord-api-types/v10';
 import { toWireResponse, type Reply } from '@picket/discord';
 
 describe('toWireResponse', () => {
+  it('places each optional upload in its own label, with image filters and one file maximum', () => {
+    expect(toWireResponse({ kind: 'modal', customId: 'td:1:create', title: 'New todolist', inputs: [
+      { kind: 'fileUpload', customId: 'top_image', label: 'Top image', required: false, maxFiles: 1, fileTypes: ['.png', '.jpg'] },
+      { kind: 'fileUpload', customId: 'bottom_image', label: 'Bottom image' },
+    ] })).toEqual({ type: 9, data: { custom_id: 'td:1:create', title: 'New todolist', components: [
+      { type: 18, label: 'Top image', component: { type: 19, custom_id: 'top_image', required: false, min_values: 0, max_values: 1, file_types: ['.png', '.jpg'] } },
+      { type: 18, label: 'Bottom image', component: { type: 19, custom_id: 'bottom_image', required: false, min_values: 0, max_values: 1 } },
+    ] } });
+  });
   it('answers a message, never with a mention, privately when asked', () => {
     expect(toWireResponse({ kind: 'message', content: 'hi', ephemeral: true })).toEqual({
       type: InteractionResponseType.ChannelMessageWithSource,

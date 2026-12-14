@@ -3,6 +3,7 @@ import { DiscordApiError } from '@picket/discord';
 import { ChannelId, MessageId } from '@picket/kernel';
 import { CreateTodolist, TickTodolistItem, type PageTexts } from '@picket/todolist';
 import { InMemoryKeyedLock, InMemoryMessaging } from '@picket/testing';
+import { legacyFixture } from './legacy-fixture';
 
 const channel = ChannelId.assert('600000000000000001');
 const texts: PageTexts = { title: '📋 Todolist', footer: (page, total) => `📋 ${page}/${total}` };
@@ -22,28 +23,32 @@ async function publish(messaging: InMemoryMessaging, text: string): Promise<read
 }
 
 describe('CreateTodolist', () => {
-  it('builds one embed per page with a button for every open item, a single custom_id format, and no footer for a single page', () => {
+  it('builds one V2 container per page with a button for every open item, a single custom_id format, and no footer for a single page', () => {
     const create = new CreateTodolist(new InMemoryMessaging());
     const [only, ...none] = prepare(create, 'A・a\nB・b (x2)').pages;
     expect(none).toEqual([]);
-    expect(only?.embeds).toEqual([{ title: '📋 Todolist', description: '🇦・a\n🇧・b (x2)', color: 0x5865f2 }]);
-    expect(only?.buttons).toEqual([
-      { customId: 'td:1:i0', emoji: '🇦' },
-      { customId: 'td:1:i1', emoji: '🇧' },
-    ]);
+    expect(only?.embeds).toEqual([]);
+    expect(only?.panel).toMatchObject({ accentColor: 0x5865f2, components: [
+      { kind: 'text', text: '## 📋 Todolist' },
+      { kind: 'text', text: '🇦・a\n🇧・b (x2)' },
+      { kind: 'buttons', buttons: [
+        { customId: 'td:1:i0', emoji: '🇦' },
+        { customId: 'td:1:i1', emoji: '🇧' },
+      ] },
+    ] });
   });
 
   it('puts the page position in the footer of every page of a long list', () => {
     const create = new CreateTodolist(new InMemoryMessaging());
     const { pages } = prepare(create, numbered(30));
-    expect(pages.map((page) => page.embeds[0]?.footer)).toEqual(['📋 1/2', '📋 2/2']);
-    expect(pages.map((page) => page.buttons.length)).toEqual([25, 5]);
+    expect(pages.map(page => page.panel?.components.find(component => component.id === 4)).map(component => component?.kind === 'text' ? component.text : null)).toEqual(['📋 1/2', '📋 2/2']);
+    expect(pages.map(page => page.panel?.components.flatMap(component => component.kind === 'buttons' ? component.buttons : []).length)).toEqual([25, 5]);
   });
 
   it('keeps every custom_id within the 100 character limit', () => {
     const create = new CreateTodolist(new InMemoryMessaging());
     for (const page of prepare(create, numbered(100)).pages) {
-      for (const button of page.buttons) expect(button.customId.length).toBeLessThanOrEqual(100);
+      for (const button of page.panel?.components.flatMap(component => component.kind === 'buttons' ? component.buttons : []) ?? []) expect(button.customId.length).toBeLessThanOrEqual(100);
     }
   });
 
@@ -117,7 +122,14 @@ describe('CreateTodolist', () => {
   });
 });
 
-describe('TickTodolistItem', () => {
+describe('TickTodolistItem legacy compatibility (TEMPORARY V1)', () => {
+  const publish = async (messaging: InMemoryMessaging, text: string) => {
+    const fixture = legacyFixture(messaging), prepared = fixture.prepare(text, texts);
+    if (!prepared.ok) throw new Error('Legacy fixture failed');
+    const result = await fixture.publish(channel, prepared.value);
+    if (!result.ok) throw new Error('Legacy fixture publication failed');
+    return result.value;
+  };
   function setup(latencyMs = 0, lock: KeyedLock = new InMemoryKeyedLock()) {
     const messaging = new InMemoryMessaging();
     messaging.latencyMs = latencyMs;
