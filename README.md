@@ -88,7 +88,8 @@ board with `/timers create`.
 
 Discord's installation link requests the configured scopes and permissions automatically. PICKET needs **View Channel**,
 **Send Messages**, **Embed Links** and **Read Message History** where you use it, plus **Send Messages in Threads** for
-threads. Temporary voice channels additionally require **Manage Channels** and visibility of their destination categories. No Audit Log, Connect or extra intent is requested. It requests Server Members Intent to track role eligibility during voice presence; Presence and Message Content intents remain disabled. It reads its own messages to update your lists and boards.
+threads. Illustrated todolists also need **Attach Files** in their destination; lists without images do not require
+that permission. Temporary voice channels additionally require **Manage Channels** and visibility of their destination categories. No Audit Log, Connect or extra intent is requested. It requests Server Members Intent to track role eligibility during voice presence; Presence and Message Content intents remain disabled. It reads its own messages to update your lists and boards.
 
 Need help or want to share feedback? Join the **[PICKET support Discord](https://discord.gg/syCQmrPxsV)**.
 

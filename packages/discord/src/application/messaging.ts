@@ -6,6 +6,15 @@ export interface ReplyFile {
   readonly bytes: Uint8Array;
 }
 
+export interface MessageFile extends ReplyFile {
+  readonly contentType: string;
+}
+
+export interface RetainedAttachment {
+  readonly id: string;
+  readonly filename: string;
+}
+
 export interface FileReplyContent {
   readonly content: string;
   readonly file: ReplyFile;
@@ -37,6 +46,12 @@ export interface ButtonView {
 
 /** Bot message content: the adapter arranges buttons in rows of 5. */
 export interface MessageView {
+  /** Public Components V2 content. Legacy embeds/buttons must be empty when set. */
+  readonly panel?: PanelView;
+  /** Binary files are uploaded only on creation, never on a task click. */
+  readonly files?: readonly MessageFile[];
+  /** Existing files to keep on an edit. Omission preserves all existing attachments. */
+  readonly attachments?: readonly RetainedAttachment[];
   /** Creation deduplication key (Discord retains nonces for a few minutes). */
   readonly nonce?: string;
   readonly embeds: readonly EmbedView[];
@@ -83,6 +98,8 @@ export interface StoredMessage {
   readonly id: MessageId;
   readonly channelId: ChannelId;
   readonly embeds: readonly StoredEmbed[];
+  readonly panel?: PanelView;
+  readonly attachments?: readonly RetainedAttachment[];
 }
 
 export type DiscordErrorReason =

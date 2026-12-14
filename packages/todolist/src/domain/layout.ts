@@ -52,7 +52,7 @@ function trimLeadingBlank(lines: readonly string[]): string[] {
  * Split into pages of at most 25 items and bounded length. Keep an item with its preceding text; repeat a
  * spanning category's title at the start of the next page; keep trailing text on the last page.
  */
-export function layoutPages(list: Todolist): Result<readonly Page[], LayoutError> {
+export function layoutPages(list: Todolist, budget = { soft: PAGE_SOFT_BUDGET, hard: PAGE_HARD_BUDGET }): Result<readonly Page[], LayoutError> {
   const blocks: Block[] = [];
   let gap: string[] = [];
   let gapHasCategory = false;
@@ -74,7 +74,7 @@ export function layoutPages(list: Todolist): Result<readonly Page[], LayoutError
   for (const block of blocks) {
     let page = pages[pages.length - 1];
     const candidate = (target: WorkingPage): string[] => [...block.gap, itemLine(target, block.text)];
-    const overflows = page !== undefined && page.items > 0 && page.length + joined(candidate(page)) > PAGE_SOFT_BUDGET;
+    const overflows = page !== undefined && page.items > 0 && page.length + joined(candidate(page)) > budget.soft;
     if (page === undefined || page.items >= ITEMS_PER_PAGE || overflows) {
       page = { lines: [], items: 0, length: 0 };
       pages.push(page);
@@ -104,7 +104,7 @@ export function layoutPages(list: Todolist): Result<readonly Page[], LayoutError
   const result: Page[] = [];
   for (const page of pages) {
     const description = trimBlank(page.lines).join('\n');
-    if (description.length > PAGE_HARD_BUDGET) return err({ code: 'too_long_to_render' });
+    if (description.length > budget.hard) return err({ code: 'too_long_to_render' });
     result.push({ description, itemCount: page.items });
   }
   return ok(result);

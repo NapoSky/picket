@@ -1,4 +1,6 @@
 import { createDiscordBotRest } from './bot-rest';
+import { toWirePanel } from './panel-mapper';
+import { readPanel } from './read-panel';
 import { DiscordAPIError, HTTPError, RateLimitError, type REST, type RESTOptions } from '@discordjs/rest';
 import {
   ButtonStyle,
@@ -69,6 +71,11 @@ export function mapRestError(error: unknown): DiscordApiError {
 
 /** Bot message REST body: resolve only explicitly requested role mentions, with buttons in rows of 5. */
 export function toRestMessage(view: MessageView): RESTPostAPIChannelMessageJSONBody & RESTPatchAPIChannelMessageJSONBody {
+  if (view.panel) {
+    if (view.embeds.length || view.buttons.length || view.content !== undefined || view.mentionRoleIds?.length || view.suppressEmbeds) throw new RangeError('V2 panels cannot contain legacy message fields');
+    const panel = toWirePanel(view.panel, { strictText: true });
+    return { ...panel, flags: panel.flags | (view.silent ? MessageFlags.SuppressNotifications : 0), ...attachmentBody(view) };
+  }
   if (view.buttons.length > MAX_BUTTONS_PER_MESSAGE) throw new RangeError('Too many buttons for one message');
   if (view.embeds.length > MAX_EMBEDS_PER_MESSAGE) throw new RangeError('Too many embeds for one message');
   if (embedsLength(view.embeds) > MAX_EMBEDS_TOTAL_LENGTH) throw new RangeError('Embeds too long for one message');
@@ -93,6 +100,7 @@ export function toRestMessage(view: MessageView): RESTPostAPIChannelMessageJSONB
     });
   }
   return {
+    ...attachmentBody(view),
     ...(view.content !== undefined ? { content: view.content } : {}),
     embeds: view.embeds.map((embed) => ({
       ...(embed.title !== undefined ? { title: embed.title } : {}),
@@ -112,11 +120,27 @@ export function toRestMessage(view: MessageView): RESTPostAPIChannelMessageJSONB
   };
 }
 
+function attachmentBody(view: MessageView): Pick<RESTPostAPIChannelMessageJSONBody, 'attachments'> {
+  if (view.files === undefined && view.attachments === undefined) return {};
+  const files = view.files ?? [];
+  if (files.length + (view.attachments?.length ?? 0) > 10 || new Set(files.map(file => file.filename)).size !== files.length) throw new RangeError('Invalid message attachments');
+  return { attachments: [
+    ...(view.attachments ?? []).map(file => ({ id: file.id, filename: file.filename })),
+    ...files.map((file, id) => ({ id, filename: file.filename })),
+  ] };
+}
+
+const uploadFiles = (view: MessageView) => view.files?.map(file => ({ name: file.filename, data: file.bytes, contentType: file.contentType }));
+
 function toStoredMessage(message: APIMessage): StoredMessage {
   const id = MessageId.parse(message.id);
   const channelId = ChannelId.parse(message.channel_id);
   if (!id.ok || !channelId.ok) throw new DiscordApiError('unknown', 'Malformed message identifiers');
+  const isV2 = ((message.flags ?? 0) & MessageFlags.IsComponentsV2) !== 0;
+  const panel = isV2 ? readPanel(message) : undefined;
   return {
+    ...(panel ? { panel } : {}),
+    ...(isV2 ? { attachments: (message.attachments ?? []).map(file => ({ id: file.id, filename: file.filename })) } : {}),
     id: id.value,
     channelId: channelId.value,
     embeds: message.embeds.map((embed) => ({
@@ -139,7 +163,7 @@ export class DiscordRestMessaging implements Messaging {
     try {
       if (message.nonce !== undefined && (message.nonce.length === 0 || message.nonce.length > 25)) throw new RangeError('Invalid message nonce');
       const body = { ...toRestMessage(message), ...(message.nonce !== undefined ? { nonce: message.nonce, enforce_nonce: true } : {}) };
-      const created = (await this.#rest.post(Routes.channelMessages(channelId), { body })) as APIMessage;
+      const created = (await this.#rest.post(Routes.channelMessages(channelId), { body, ...(message.files?.length ? { files: uploadFiles(message) } : {}) })) as APIMessage;
       const id = MessageId.parse(created.id);
       if (!id.ok) throw new DiscordApiError('unknown', 'Malformed message identifier');
       return id.value;
@@ -158,7 +182,7 @@ export class DiscordRestMessaging implements Messaging {
 
   async edit(channelId: ChannelId, messageId: MessageId, message: MessageView): Promise<void> {
     try {
-      await this.#rest.patch(Routes.channelMessage(channelId, messageId), { body: toRestMessage(message) });
+      await this.#rest.patch(Routes.channelMessage(channelId, messageId), { body: toRestMessage(message), ...(message.files?.length ? { files: uploadFiles(message) } : {}) });
     } catch (error) {
       throw mapRestError(error);
     }

@@ -71,9 +71,9 @@ export class InMemoryMessaging implements Messaging {
       .filter((stored) => stored.message.channelId === channelId)
       .map((stored) => ({
         id: stored.message.id,
-        description: stored.message.embeds[0]?.description ?? '',
+        description: stored.message.embeds[0]?.description ?? stored.message.panel?.components.filter(component => component.kind === 'text')[1]?.text ?? '',
         buttons: stored.buttons,
-        footer: stored.message.embeds[0]?.footer ?? null,
+        footer: stored.message.embeds[0]?.footer ?? (stored.message.panel?.components.filter(component => component.kind === 'text').length === 3 ? stored.message.panel.components.filter(component => component.kind === 'text')[2]!.text : null),
         view: stored.view,
       }));
   }
@@ -88,7 +88,7 @@ export class InMemoryMessaging implements Messaging {
     this.#check('send');
     this.#counter += 1;
     const id = MessageId.assert(String(900000000000000000n + BigInt(this.#counter)));
-    this.#messages.set(this.#key(channelId, id), { message: toStored(id, channelId, message), buttons: message.buttons, view: message });
+    this.#messages.set(this.#key(channelId, id), { message: toStored(id, channelId, message), buttons: viewButtons(message), view: message });
     return id;
   }
 
@@ -109,7 +109,7 @@ export class InMemoryMessaging implements Messaging {
     this.#stored(channelId, messageId);
     this.#messages.set(this.#key(channelId, messageId), {
       message: toStored(messageId, channelId, message),
-      buttons: message.buttons,
+      buttons: viewButtons(message),
       view: message,
     });
   }
@@ -122,10 +122,19 @@ export class InMemoryMessaging implements Messaging {
   }
 }
 
+function viewButtons(message: MessageView): readonly ButtonView[] {
+  return message.panel ? message.panel.components.flatMap(component => component.kind === 'buttons'
+    ? component.buttons.map(button => ({ customId: button.customId, emoji: button.emoji ?? '' })) : []) : message.buttons;
+}
+
 function toStored(id: MessageId, channelId: ChannelId, message: MessageView): StoredMessage {
   return {
     id,
     channelId,
+    ...(message.panel ? { panel: message.panel } : {}),
+    ...(message.panel || message.files || message.attachments ? { attachments: [
+      ...(message.attachments ?? []), ...(message.files ?? []).map((file, index) => ({ id: `${id}${index}`, filename: file.filename })),
+    ] } : {}),
     embeds: message.embeds.map((embed) => ({
       title: embed.title ?? null,
       description: embed.description ?? null,

@@ -79,7 +79,8 @@
   "discordPermissions": {
     "viewChannel": "Ver canal",
     "sendMessages": "Enviar mensagens",
-    "embedLinks": "Inserir links"
+    "embedLinks": "Inserir links",
+    "attachFiles": "Anexar arquivos"
   },
   "todolist": {
     "title": "📋 Lista de tarefas",
@@ -87,7 +88,9 @@
     "modal": {
       "title": "Nova lista de tarefas",
       "label": "Tarefas (uma por linha)",
-      "placeholder": "__Preparação__\nA・Caixas (x2)\n🇧- Caminhões\nO texto livre permanece como escrito"
+      "placeholder": "__Preparação__\nA・Caixas (x2)\n🇧- Caminhões\nO texto livre permanece como escrito",
+      "topImage": "Imagem superior (opcional)",
+      "bottomImage": "Imagem inferior (opcional)"
     },
     "created": {
       "one": "Lista de tarefas publicada.",
@@ -109,7 +112,10 @@
       "cannotEdit": "Não consegui atualizar esta lista. Confira minhas permissões neste canal.",
       "unreadable": "Esta lista não pode mais ser lida. Exclua-a e crie uma nova.",
       "busy": "Esta lista está sendo modificada. Tente novamente.",
-      "noChannel": "Não é possível criar uma lista de tarefas neste canal."
+      "noChannel": "Não é possível criar uma lista de tarefas neste canal.",
+      "invalidImage": "Escolha no máximo uma imagem PNG, JPEG, GIF ou WebP por campo.",
+      "imageTooLarge": "Cada imagem deve ter no máximo {{max}} MiB.",
+      "imageUnavailable": "Não foi possível obter uma imagem. Envie-a novamente."
     }
   },
   "timers": {

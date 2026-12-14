@@ -15,6 +15,15 @@ export type InteractionKind = 'command' | 'component' | 'modal' | 'autocomplete'
 
 export type OptionValue = string | number | boolean;
 
+/** A Discord-hosted file resolved from a modal submission; never log its signed URL. */
+export interface UploadedAttachment {
+  readonly id: string;
+  readonly filename: string;
+  readonly url: string;
+  readonly size: number;
+  readonly contentType: string | null;
+}
+
 /** Message containing the clicked component. */
 export interface MessageRef {
   readonly id: MessageId;
@@ -48,15 +57,19 @@ export interface IncomingInteraction {
   readonly message: MessageRef | null;
   /** For a modal: entered value per field (field `custom_id`). */
   readonly fields: Readonly<Record<string, string>>;
+  readonly uploadedFiles: Readonly<Record<string, readonly UploadedAttachment[]>>;
   readonly componentKind: 'button' | 'stringSelect' | 'roleSelect' | 'channelSelect' | null;
   readonly selectedValues: readonly string[];
   readonly resolvedRoles: Readonly<Record<string, { readonly name: string }>>;
   readonly resolvedChannels: Readonly<Record<string, { readonly kind: 'text' | 'announcement' | 'voice' | 'stage' | 'other' }>>;
 }
 
+export type UploadFileType = 'image' | 'video' | 'audio' | `.${string}`;
+
 export type ModalInput = ModalTextInput | {
  readonly customId:string; readonly label:string; readonly required?:boolean; readonly value?:string; readonly kind:'channelSelect'; readonly channelKinds:readonly ('category')[]; readonly values?:readonly string[];
-} | { readonly customId:string; readonly label:string; readonly required?:boolean; readonly value?:string; readonly kind:'stringSelect'; readonly options:readonly {label:string;value:string;selected?:boolean}[] };
+} | { readonly customId:string; readonly label:string; readonly required?:boolean; readonly value?:string; readonly kind:'stringSelect'; readonly options:readonly {label:string;value:string;selected?:boolean}[] }
+  | { readonly kind: 'fileUpload'; readonly value?: never; readonly customId: string; readonly label: string; readonly required?: boolean; readonly maxFiles?: number; readonly fileTypes?: readonly UploadFileType[] };
 
 export interface ModalTextInput {
   readonly kind?: 'text';

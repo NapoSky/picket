@@ -3,6 +3,8 @@ import {
   ComponentRegistry,
   InteractionPipeline,
   deliverDeferred,
+  ImageDownloadError,
+  type UploadedAttachment,
   type AccessLevel,
   type InteractionReceipts,
   type Reply,
@@ -40,6 +42,7 @@ class MemoryReceipts implements InteractionReceipts {
 }
 
 function harness() {
+  const images = { download: jest.fn(async (_file: UploadedAttachment, _max: number) => ({ filename: 'image.png', contentType: 'image/png', bytes: new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]) })) };
   const messaging = new InMemoryMessaging();
   const replies = new InMemoryInteractionReplies();
   const logger = recordingLogger();
@@ -47,7 +50,7 @@ function harness() {
   const pipeline = new InteractionPipeline({
     registry: new CommandRegistry([TODOLIST_ROOT], todolistCommands(), testI18n),
     components: new ComponentRegistry([
-      todolistFamily({ create: new CreateTodolist(messaging), tick: new TickTodolistItem(messaging, new InMemoryKeyedLock()) }),
+      todolistFamily({ create: new CreateTodolist(messaging), images, tick: new TickTodolistItem(messaging, new InMemoryKeyedLock()) }),
     ]),
     receipts: new MemoryReceipts(),
     access: { levelOf: async () => state.level },
@@ -71,25 +74,29 @@ function harness() {
 
   const create = (overrides: Overrides = {}) => handle({ commandPath: ['todolist', 'create'], ...overrides });
   const submit = (content: string, overrides: Overrides = {}) =>
-    handle({ kind: 'modal', customId: 'td:1:create', fields: { content }, channelId: channel, ...overrides });
+    handle({ kind: 'modal', customId: 'td:1:create_v2', fields: { content }, channelId: channel, ...overrides });
   const click = (message: MessageId, index: number, overrides: Overrides = {}) =>
     handle({ kind: 'component', customId: `td:1:i${index}`, message: { id: message, channelId: channel }, ...overrides });
   const text = (reply: Reply) => (reply.kind === 'message' ? reply.content : '');
   const posted = () => messaging.list(channel);
 
-  return { messaging, replies, logger, state, create, submit, click, handle, text, posted };
+  return { messaging, images, replies, logger, state, create, submit, click, handle, text, posted };
 }
 
 const numbered = (count: number) => Array.from({ length: count }, (_value, index) => `A・item ${index}`).join('\n');
 
 describe('/todolist create', () => {
-  it('opens a modal with one paragraph input limited to 4000 characters', async () => {
+  it('opens the V2 modal with 4000 characters and two optional uploads', async () => {
     const reply = await harness().create();
     expect(reply).toMatchObject({
       kind: 'modal',
-      customId: 'td:1:create',
+      customId: 'td:1:create_v2',
       title: 'New todolist',
-      inputs: [{ customId: 'content', style: 'paragraph', required: true, maxLength: 4000 }],
+      inputs: [
+        { customId: 'content', style: 'paragraph', required: true, maxLength: 4000 },
+        { kind: 'fileUpload', customId: 'top_image', required: false },
+        { kind: 'fileUpload', customId: 'bottom_image', required: false },
+      ],
     });
   });
 
@@ -122,6 +129,14 @@ describe('/todolist create', () => {
 });
 
 describe('todolist modal submission', () => {
+  it('TEMPORARY V1: accepts an old open text-only modal and publishes V2', async () => {
+    const h = harness();
+    const reply = await h.handle({ kind: 'modal', customId: 'td:1:create', fields: { content: 'A・a' }, channelId: channel });
+    expect(reply.kind).toBe('deferred');
+    expect(h.posted()[0]?.view.panel).toBeDefined();
+    expect(h.posted()[0]?.view.embeds).toEqual([]);
+  });
+
   it('acknowledges at once, posts every page publicly, then confirms privately', async () => {
     const { submit, posted, replies } = harness();
     const reply = await submit('__Prep__\nA・Crates (x3)\nB・Trucks\nnote');
@@ -203,14 +218,14 @@ describe('todolist modal submission', () => {
   it('refuses a submission of the wrong shape or an unknown modal', async () => {
     const { handle, text } = harness();
     expect(text(await handle({ kind: 'modal', customId: 'td:1:other', fields: { content: 'A・a' } }))).toContain('no longer available');
-    expect(text(await handle({ kind: 'modal', customId: 'td:1:create', fields: { content: 'A・a' }, channelId: null }))).toContain('cannot hold');
+    expect(text(await handle({ kind: 'modal', customId: 'td:1:create_v2', fields: { content: 'A・a' }, channelId: null }))).toContain('cannot hold');
   });
 
   it('is processed once when Discord delivers the same submission twice', async () => {
     const { handle, posted } = harness();
     const id = InteractionId.assert('930000000009999999');
-    await handle({ id, kind: 'modal', customId: 'td:1:create', fields: { content: 'A・a' }, channelId: channel });
-    const second = await handle({ id, kind: 'modal', customId: 'td:1:create', fields: { content: 'A・a' }, channelId: channel });
+    await handle({ id, kind: 'modal', customId: 'td:1:create_v2', fields: { content: 'A・a' }, channelId: channel });
+    const second = await handle({ id, kind: 'modal', customId: 'td:1:create_v2', fields: { content: 'A・a' }, channelId: channel });
     expect(posted()).toHaveLength(1);
     expect(second.kind).toBe('message');
   });
@@ -330,5 +345,73 @@ describe('todolist buttons', () => {
     const { click, id, replies } = await listed('A・a');
     await click(id, 0, { locale: 'fr' });
     expect(replies.contents).toEqual(['Todolist terminée : son message a été supprimé.']);
+  });
+});
+
+
+describe('illustrated V2 todolist modal', () => {
+  const attach = 1n << 15n;
+  const upload: UploadedAttachment = { id: '800000000000000042', filename: 'same-name.png', size: 8, contentType: 'image/png', url: 'https://cdn.discordapp.com/ephemeral-attachments/1/2/image.png?hm=PRIVATE' };
+  const files = { top_image: [upload], bottom_image: [upload] };
+
+  it('always adds two fixed-position optional uploads', async () => {
+    const h = harness(); const modal = await h.create();
+    expect(modal).toMatchObject({ kind: 'modal', inputs: [
+      { customId: 'content', maxLength: 4000 },
+      { kind: 'fileUpload', customId: 'top_image', required: false, maxFiles: 1 },
+      { kind: 'fileUpload', customId: 'bottom_image', required: false, maxFiles: 1 },
+    ] });
+    expect(modal).toMatchObject({ customId: 'td:1:create_v2' });
+  });
+
+  it('creates a V2 list without images when Attach Files is unavailable', async () => {
+    const h = harness(); await h.submit('A・a');
+    expect(h.posted()[0]?.view.panel).toBeDefined(); expect(h.images.download).not.toHaveBeenCalled();
+  });
+
+  it('downloads both images once, gives duplicate source names distinct destinations, and never downloads on a click', async () => {
+    const h = harness(); await h.submit('A・a\nB・b', { uploadedFiles: files, appPermissions: ALL_PERMISSIONS | attach });
+    expect(h.images.download).toHaveBeenCalledTimes(2);
+    expect(h.posted()[0]?.view.files?.map(file => file.filename)).toEqual(['todolist-top.png', 'todolist-bottom.png']);
+    await h.click(h.posted()[0]!.id, 0);
+    expect(h.images.download).toHaveBeenCalledTimes(2);
+    expect(h.posted()[0]?.view.files).toBeUndefined();
+    expect(JSON.stringify(h.logger.records)).not.toContain('PRIVATE');
+  });
+
+  it('checks Attach Files only if an image was actually supplied', async () => {
+    const h = harness(); const reply = await h.submit('A・a', { uploadedFiles: files });
+    expect(h.text(reply)).toContain('Attach Files'); expect(h.posted()).toEqual([]); expect(h.images.download).not.toHaveBeenCalled();
+  });
+
+  it('accepts an already-open V2 form on another compatible replica', async () => {
+    const h = harness();
+    const reply = await h.handle({ kind: 'modal', customId: 'td:1:create_v2', fields: { content: 'A・a' }, channelId: channel,
+      uploadedFiles: files, appPermissions: ALL_PERMISSIONS | attach });
+    expect(reply.kind).toBe('deferred');
+    expect(h.posted()[0]?.view.panel).toBeDefined();
+    expect(h.posted()[0]?.view.files).toHaveLength(2);
+    expect(h.images.download).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([
+    { top_image: [upload, upload] },
+    { top_image: [{ ...upload, filename: 'file.txt', contentType: 'text/plain' }] },
+    { bottom_image: [{ ...upload, size: 0 }] },
+  ])('refuses invalid images before downloading or publishing', async uploadedFiles => {
+    const h = harness(); const reply = await h.submit('A・a', { uploadedFiles, appPermissions: ALL_PERMISSIONS | attach });
+    expect(h.text(reply)).toContain('PNG'); expect(h.posted()).toEqual([]); expect(h.images.download).not.toHaveBeenCalled();
+  });
+
+  it('honours the lower per-interaction upload limit before starting a download', async () => {
+    const h = harness(); const reply = await h.submit('A・a', { uploadedFiles: { top_image: [{ ...upload, size: 1024 * 1024 + 1 }] }, attachmentSizeLimit: 1024 * 1024, appPermissions: ALL_PERMISSIONS | attach });
+    expect(h.text(reply)).toContain('1 MiB'); expect(h.images.download).not.toHaveBeenCalled();
+  });
+
+  it.each(['invalid_image', 'too_large', 'unavailable'] as const)('returns input and publishes nothing on %s', async reason => {
+    const h = harness(); h.images.download.mockRejectedValue(new ImageDownloadError(reason));
+    await h.submit('A・keep this text', { uploadedFiles: files, appPermissions: ALL_PERMISSIONS | attach, locale: 'fr' });
+    expect(h.posted()).toEqual([]); expect(h.replies.contents[0]).toContain('A・keep this text');
+    expect(h.replies.contents[0]).not.toContain('PRIVATE');
   });
 });

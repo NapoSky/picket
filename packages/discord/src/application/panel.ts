@@ -20,14 +20,18 @@ export type PanelSelect =
   | { readonly kind: 'roleSelect'; readonly customId: string; readonly placeholder: string; readonly maxValues?: number }
   | { readonly kind: 'channelSelect'; readonly customId: string; readonly placeholder: string; readonly maxValues?: number; readonly channelKinds?: readonly ('text' | 'announcement' | 'voice' | 'stage' | 'category')[] };
 
-export type PanelContent =
+export type PanelContent = (
   | { readonly kind: 'text'; readonly text: string }
   | { readonly kind: 'separator' }
   | { readonly kind: 'section'; readonly text: string; readonly button: PanelButton }
   | { readonly kind: 'buttons'; readonly buttons: readonly PanelButton[] }
-  | PanelSelect;
+  | { readonly kind: 'mediaGallery'; readonly items: readonly { readonly url: string; readonly description?: string; readonly spoiler?: boolean }[] }
+  | PanelSelect
+) & { readonly id?: number };
 
 export interface PanelView {
+  /** Stable component identity for editable public messages. */
+  readonly id?: number;
   readonly components: readonly PanelContent[];
   readonly accentColor?: number;
 }

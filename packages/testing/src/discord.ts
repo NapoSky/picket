@@ -46,6 +46,7 @@ export function makeInteraction(overrides: Partial<IncomingInteraction> = {}): I
     customId: null,
     message: null,
     fields: {},
+    uploadedFiles: {},
     componentKind: null,
     selectedValues: [],
     resolvedRoles: {},

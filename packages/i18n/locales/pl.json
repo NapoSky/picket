@@ -79,7 +79,8 @@
   "discordPermissions": {
     "viewChannel": "Wyświetlanie kanału",
     "sendMessages": "Wysyłanie wiadomości",
-    "embedLinks": "Osadzanie linków"
+    "embedLinks": "Osadzanie linków",
+    "attachFiles": "Załączanie plików"
   },
   "todolist": {
     "title": "📋 Lista zadań",
@@ -87,7 +88,9 @@
     "modal": {
       "title": "Nowa lista zadań",
       "label": "Zadania (jedno w każdym wierszu)",
-      "placeholder": "__Przygotowania__\nA・Skrzynie (x2)\n🇧- Ciężarówki\nPozostały tekst pozostaje bez zmian"
+      "placeholder": "__Przygotowania__\nA・Skrzynie (x2)\n🇧- Ciężarówki\nPozostały tekst pozostaje bez zmian",
+      "topImage": "Obraz u góry (opcjonalnie)",
+      "bottomImage": "Obraz u dołu (opcjonalnie)"
     },
     "created": {
       "one": "Lista zadań opublikowana.",
@@ -109,7 +112,10 @@
       "cannotEdit": "Nie udało mi się zaktualizować tej listy. Sprawdź moje uprawnienia na tym kanale.",
       "unreadable": "Tej listy nie można już odczytać. Usuń ją i utwórz nową.",
       "busy": "Ta lista jest teraz zajęta. Spróbuj ponownie.",
-      "noChannel": "Na tym kanale nie można utworzyć listy zadań."
+      "noChannel": "Na tym kanale nie można utworzyć listy zadań.",
+      "invalidImage": "Wybierz najwyżej jeden obraz PNG, JPEG, GIF lub WebP w każdym polu.",
+      "imageTooLarge": "Każdy obraz może mieć najwyżej {{max}} MiB.",
+      "imageUnavailable": "Nie udało się pobrać obrazu. Prześlij go ponownie."
     }
   },
   "timers": {
