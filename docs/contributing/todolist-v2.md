@@ -16,6 +16,8 @@ would leave those V2 lists unusable. There is no switch to resume legacy list cr
 No database migration or stored list content is introduced. Images are downloaded from the resolved Discord CDN
 uploads, validated, and attached to the final Discord messages. Task updates keep attachment IDs; they do not
 download or reupload image bytes. Audit records keep creation metadata only.
+Discord exposes gallery uploads through `media.attachment_id`, often with an empty message `attachments` array.
+The V2 reader recovers those IDs and filenames and retains them on edits; this is V2 lifecycle code to keep after V1 retirement.
 
 ## Message lifecycle
 

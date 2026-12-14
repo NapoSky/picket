@@ -1,6 +1,6 @@
 import { createDiscordBotRest } from './bot-rest';
 import { toWirePanel } from './panel-mapper';
-import { readPanel } from './read-panel';
+import { readPanel, readPanelAttachments } from './read-panel';
 import { DiscordAPIError, HTTPError, RateLimitError, type REST, type RESTOptions } from '@discordjs/rest';
 import {
   ButtonStyle,
@@ -137,10 +137,11 @@ function toStoredMessage(message: APIMessage): StoredMessage {
   const channelId = ChannelId.parse(message.channel_id);
   if (!id.ok || !channelId.ok) throw new DiscordApiError('unknown', 'Malformed message identifiers');
   const isV2 = ((message.flags ?? 0) & MessageFlags.IsComponentsV2) !== 0;
-  const panel = isV2 ? readPanel(message) : undefined;
+  const attachments = isV2 ? readPanelAttachments(message) : undefined;
+  const panel = isV2 ? readPanel(message, attachments) : undefined;
   return {
     ...(panel ? { panel } : {}),
-    ...(isV2 ? { attachments: (message.attachments ?? []).map(file => ({ id: file.id, filename: file.filename })) } : {}),
+    ...(isV2 ? { attachments: attachments ?? [] } : {}),
     id: id.value,
     channelId: channelId.value,
     embeds: message.embeds.map((embed) => ({
