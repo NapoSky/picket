@@ -148,6 +148,48 @@ describe('V2 todolists: signed ingress, multipart REST, PostgreSQL, legacy coexi
     expect(bodyText(discord.messages.get(id!)!)).toBe('✅・~~Crates~~\n🇧・Other'); expect(galleries(discord.messages.get(id!)!)).toHaveLength(2);
   });
 
+  // TEMPORARY V1: retire only the legacy row; keep the V2 combined regression case.
+  it.each([['TEMPORARY V1', false], ['V2', true]] as const)('%s keeps quantities and spanning categories across 70 tasks until pages complete in order 3/1/2', async (_label, v2) => {
+    const lines: string[] = ['Note before', '__**Alpha**__'];
+    for (let index = 0; index < 70; index++) {
+      if (index === 30) lines.push('__Bravo__');
+      if (index === 55) lines.push('**__Charlie__**');
+      lines.push(`A・Lot ${index + 1} (x${[0, 30, 55].includes(index) ? 3 : 2})`);
+    }
+    lines.push('Note after');
+    const ids = v2 ? await publish(lines.join('\n')) : await legacy(lines.join('\n'));
+    expect(ids.map(id => buttons(discord.messages.get(id)!).length)).toEqual([25, 25, 20]);
+    expect(bodyText(discord.messages.get(ids[1]!)!)!.startsWith('__**Alpha**__')).toBe(true);
+    expect(bodyText(discord.messages.get(ids[2]!)!)!.startsWith('__Bravo__')).toBe(true);
+    const notes = (text: string) => text.split('\n').filter(line => /^(?:Note |__|\*\*)/u.test(line));
+    for (const page of [2, 0, 1]) {
+      const id = ids[page]!, initial = structuredClone(discord.messages.get(id)!);
+      const others = [...discord.messages].filter(([key]) => key !== id).map(([key, value]) => [key, structuredClone(value)]);
+      for (const [index, button] of buttons(initial).entries()) {
+        const globalIndex = page * 25 + index, count = [0, 30, 55].includes(globalIndex) ? 3 : 2;
+        for (let remaining = count - 1; remaining >= 0; remaining--) {
+          const app = replica();
+          expect(await click(app, id, button.custom_id!)).toEqual({ type: 6 });
+          await app.close(); // Drain the acknowledged deferred mutation before inspecting its result.
+          const current = discord.messages.get(id);
+          if (current) {
+            const suffix = remaining > 0
+              ? `・Lot ${globalIndex + 1}${remaining > 1 ? ` (x${remaining})` : ''}`
+              : `✅・~~Lot ${globalIndex + 1}~~`;
+            expect(bodyText(current)!.split('\n').some(line => line.endsWith(suffix))).toBe(true);
+            expect(notes(bodyText(current)!)).toEqual(notes(bodyText(initial)!));
+            expect(current.attachments).toEqual(initial.attachments);
+            expect(galleries(current)).toEqual(galleries(initial));
+          }
+          expect([...discord.messages].filter(([key]) => key !== id)).toEqual(others);
+        }
+      }
+      expect(discord.messages.has(id)).toBe(false);
+      expect(replies.contents.at(-1)).toContain(`${page + 1}/3`);
+    }
+    expect(discord.messages.size).toBe(0);
+  }, 20_000);
+
   it('keeps a 4000-character input with a long note, restores continuation links after restart, and cleans every message', async () => {
     const ids = await publish('n'.repeat(3994) + '\nA・one'); expect(ids).toHaveLength(2);
     const owner = ids.find(id => buttons(discord.messages.get(id)!).length)!;

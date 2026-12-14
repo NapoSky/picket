@@ -65,7 +65,7 @@ normal V2 workflow.
 | `packages/todolist/tests/components.test.ts` | The single `TEMPORARY V1` historical text-budget case | Replace that case; keep every V2 lifecycle, image, pagination and cleanup test. |
 | `packages/todolist/tests/commands.test.ts` | The single `TEMPORARY V1` old open-form case | Remove old modal acceptance only; keep V2 command/permission/quantity tests. |
 | `apps/bot/tests/skeleton.int.test.ts` | The single `TEMPORARY V1` old open-form case | Replace the old form expectation; keep the shared signed ingress, settings and V2 integration cases. |
-| `apps/bot/tests/todolist-v2.int.test.ts` | The `TEMPORARY V1` old 25-button budget and old 70-task lifecycle cases | Expect the retirement reply without mutating these messages; keep the independent V2 cases. |
+| `apps/bot/tests/todolist-v2.int.test.ts` | The `TEMPORARY V1` old 25-button budget, old 70-task lifecycle and combined 70-task quantity/category row | Expect the retirement reply without mutating these messages; keep the independent V2 cases, including the V2 row of the combined test. |
 | `packages/todolist/tests/legacy-fixture.ts` | Historical embed construction only | Keep the fixture as needed to verify that retired messages are explicitly rejected without modification. |
 
 Find every tagged boundary with `rg -n 'TEMPORARY V1' packages/todolist apps/bot/tests`. The retirement reply and
