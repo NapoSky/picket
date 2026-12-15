@@ -111,6 +111,7 @@
       "cannotPost": "No he podido publicar en este canal. Comprueba mis permisos e inténtalo de nuevo.",
       "cannotEdit": "No he podido actualizar esta lista. Comprueba mis permisos en este canal.",
       "unreadable": "Ya no se puede leer esta lista. Elimínala y crea una nueva.",
+      "retired": "Esta lista usa un formato que ya no es compatible. Créala de nuevo con /todolist create. Se ha conservado su contenido original.",
       "busy": "Esta lista se está modificando. Inténtalo de nuevo.",
       "noChannel": "No se puede crear una lista de tareas en este canal.",
       "invalidImage": "Elige como máximo una imagen PNG, JPEG, GIF o WebP por campo.",

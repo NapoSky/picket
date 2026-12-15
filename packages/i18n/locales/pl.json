@@ -111,6 +111,7 @@
       "cannotPost": "Nie udało mi się opublikować wiadomości na tym kanale. Sprawdź moje uprawnienia i spróbuj ponownie.",
       "cannotEdit": "Nie udało mi się zaktualizować tej listy. Sprawdź moje uprawnienia na tym kanale.",
       "unreadable": "Tej listy nie można już odczytać. Usuń ją i utwórz nową.",
+      "retired": "Ta lista używa wycofanego formatu. Utwórz ją ponownie poleceniem /todolist create. Jej oryginalna treść została zachowana.",
       "busy": "Ta lista jest teraz zajęta. Spróbuj ponownie.",
       "noChannel": "Na tym kanale nie można utworzyć listy zadań.",
       "invalidImage": "Wybierz najwyżej jeden obraz PNG, JPEG, GIF lub WebP w każdym polu.",

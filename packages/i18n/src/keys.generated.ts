@@ -437,6 +437,7 @@ export type MessageKey =
   | 'todolist.errors.missingPermissions'
   | 'todolist.errors.noChannel'
   | 'todolist.errors.noItems'
+  | 'todolist.errors.retired'
   | 'todolist.errors.tooLongToRender'
   | 'todolist.errors.tooManyItems'
   | 'todolist.errors.unreadable'
