@@ -1,8 +1,34 @@
 import { ComponentType, type APIMessage } from 'discord-api-types/v10';
 import type { PanelButton, PanelContent, PanelView } from '../application/panel';
+import type { RetainedAttachment } from '../application/messaging';
+
+/** Discord removes gallery uploads from message.attachments and exposes them on media.attachment_id. */
+export function readPanelAttachments(message: APIMessage): readonly RetainedAttachment[] | null {
+  const files = new Map((message.attachments ?? []).map(file => [file.id, { id: file.id, filename: file.filename }]));
+  for (const container of message.components ?? []) {
+    if (container.type !== ComponentType.Container) continue;
+    for (const component of container.components) {
+      if (component.type !== ComponentType.MediaGallery) continue;
+      for (const { media } of component.items) {
+        if (!media.attachment_id || files.has(media.attachment_id)) continue;
+        try {
+          const url = new URL(media.url);
+          const path = /^\/attachments\/\d+\/(\d+)\/([^/]+)$/u.exec(url.pathname);
+          if (url.protocol !== 'https:' || !['cdn.discordapp.com', 'media.discordapp.net'].includes(url.hostname) ||
+            !path || path[1] !== media.attachment_id) return null;
+          const filename = decodeURIComponent(path[2]!);
+          if (!filename || /[/\\\u0000-\u001f]/u.test(filename)) return null;
+          files.set(media.attachment_id, { id: media.attachment_id, filename });
+        } catch { return null; }
+      }
+    }
+  }
+  return [...files.values()];
+}
 
 /** Read an editable text/gallery/button container. Reject unsupported layouts rather than losing content. */
-export function readPanel(message: APIMessage): PanelView | undefined {
+export function readPanel(message: APIMessage, files = readPanelAttachments(message)): PanelView | undefined {
+  if (files === null) return undefined;
   if (message.components?.length !== 1) return undefined;
   const container = message.components[0];
   if (container?.type !== ComponentType.Container) return undefined;
@@ -15,7 +41,8 @@ export function readPanel(message: APIMessage): PanelView | undefined {
         break;
       case ComponentType.MediaGallery:
         components.push({ kind: 'mediaGallery', ...identity, items: item.items.map(media => {
-          const attachment = (message.attachments ?? []).find(file => file.id === media.media.attachment_id || file.url === media.media.url);
+          const attachment = files.find(file => file.id === media.media.attachment_id) ??
+            (message.attachments ?? []).find(file => file.url === media.media.url);
           return {
             url: attachment ? `attachment://${attachment.filename}` : media.media.url,
             ...(media.description ? { description: media.description } : {}),

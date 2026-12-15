@@ -15,6 +15,9 @@ const png = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]);
 const upload: UploadedAttachment = { id: '800000000000000042', filename: 'same-name.png', size: png.length, contentType: 'image/png', url: 'https://cdn.discordapp.com/ephemeral-attachments/1/2/image.png?hm=synthetic' };
 const buttons = (message: WireMessage) => allComponents(message).filter(c => c.type === 2);
 const galleries = (message: WireMessage) => allComponents(message).filter(c => c.type === 12);
+const galleryFiles = (message: WireMessage) => galleries(message).flatMap(gallery => gallery.items!.map(({ media }) => ({
+  id: media.attachment_id!, filename: decodeURIComponent(new URL(media.url).pathname.split('/').at(-1)!),
+})));
 const bodyText = (message: WireMessage) => message.flags & 32768 ? allComponents(message).find(c => c.id === 3)?.content : message.embeds[0]?.description;
 
 describe('V2 todolists: signed ingress, multipart REST, PostgreSQL, legacy coexistence', () => {
@@ -70,14 +73,14 @@ describe('V2 todolists: signed ingress, multipart REST, PostgreSQL, legacy coexi
   it('accepts uploads through the modal, sends both images as multipart, and retains them by ID on an ordinary JSON edit', async () => {
     const [id] = await publish(numbered(25)); const initial = discord.messages.get(id!)!;
     expect(buttons(initial)).toHaveLength(25); expect(allComponents(initial)).toHaveLength(35); expect(initial.embeds).toEqual([]);
-    expect(initial.attachments.map(file => file.filename)).toEqual(['todolist-top.png', 'todolist-bottom.png']);
-    expect(initial.attachments.every(file => file.size === png.length && file.content_type === 'image/png')).toBe(true);
+    expect(initial.attachments).toEqual([]); // Real Discord exposes consumed uploads only on gallery media.
+    expect(galleryFiles(initial).map(file => file.filename)).toEqual(['todolist-top.png', 'todolist-bottom.png']);
     expect(discord.calls.find(call => call.method === 'POST')?.files).toBe(2);
-    const attachments = structuredClone(initial.attachments), gallery = structuredClone(galleries(initial));
+    const attachments = galleryFiles(initial), gallery = structuredClone(galleries(initial));
     const app = replica(); expect(await click(app, id!, 'td:1:i0')).toEqual({ type: 6 }); await app.close();
     const updated = discord.messages.get(id!)!;
     expect(bodyText(updated)).toContain('✅・~~item 0~~'); expect(buttons(updated)).toHaveLength(24);
-    expect(updated.attachments).toEqual(attachments); expect(galleries(updated)).toEqual(gallery);
+    expect(updated.attachments).toEqual([]); expect(galleryFiles(updated)).toEqual(attachments); expect(galleries(updated)).toEqual(gallery);
     expect(discord.calls.find(call => call.method === 'PATCH')).toMatchObject({ files: 0, body: { attachments: attachments.map(file => ({ id: file.id, filename: file.filename })) } });
     expect(images.download).toHaveBeenCalledTimes(2);
   });
@@ -88,7 +91,7 @@ describe('V2 todolists: signed ingress, multipart REST, PostgreSQL, legacy coexi
     for (let index = 0; index < 24; index++) expect(await click(app, id!, `td:1:i${index}`)).toEqual({ type: 6 });
     await app.close();
     expect(buttons(discord.messages.get(id!)!)).toHaveLength(1);
-    expect(discord.messages.get(id!)!.attachments).toHaveLength(2);
+    expect(galleryFiles(discord.messages.get(id!)!)).toHaveLength(2);
     const last = replica(); expect(await click(last, id!, 'td:1:i24')).toEqual({ type: 6 }); await last.close();
     expect(discord.messages.has(id!)).toBe(false); expect(replies.contents.at(-1)).toContain('Todolist complete');
   });
@@ -96,7 +99,7 @@ describe('V2 todolists: signed ingress, multipart REST, PostgreSQL, legacy coexi
   it('accepts an already-open V2 form on another compatible replica', async () => {
     const [id] = await publish('A・a\nB・b');
     expect(discord.messages.get(id!)!.flags).toBe(32768);
-    expect(discord.messages.get(id!)!.attachments).toHaveLength(2);
+    expect(galleryFiles(discord.messages.get(id!)!)).toHaveLength(2);
     const reader = replica(); expect(await click(reader, id!, 'td:1:i0')).toEqual({ type: 6 }); await reader.close();
     expect(bodyText(discord.messages.get(id!)!)).toContain('✅・~~a~~');
   });

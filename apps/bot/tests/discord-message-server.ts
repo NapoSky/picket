@@ -22,6 +22,8 @@ export function allComponents(parent: { components?: WireComponent[] }): WireCom
 /** Local Discord contract fixture: real multipart transport, file retention and V2 flags; no external API. */
 export async function discordMessageServer(channel: string) {
   const messages = new Map<string, WireMessage>();
+  // Uploaded media belongs to the message even when Discord hides it from message.attachments.
+  const messageFiles = new Map<string, Attachment[]>();
   const calls: { method: string; id: string | undefined; body: Write; files: number }[] = [];
   const control = { getLatencyMs: 0, failPostAt: 0, posts: 0 };
   let serial = 0;
@@ -51,7 +53,7 @@ export async function discordMessageServer(channel: string) {
         if (control.getLatencyMs) await sleep(control.getLatencyMs);
         answer(snapshot ? 200 : 404, snapshot ?? { code: 10008 }); return;
       }
-      if (method === 'DELETE') { const existed = messages.delete(id!); answer(existed ? 200 : 404, existed ? {} : { code: 10008 }); return; }
+      if (method === 'DELETE') { const existed = messages.delete(id!); messageFiles.delete(id!); answer(existed ? 200 : 404, existed ? {} : { code: 10008 }); return; }
       if (method === 'POST' && ++control.posts === control.failPostAt) { answer(503, { message: 'injected outage' }); return; }
       const current = id ? messages.get(id) : undefined;
       if (method === 'PATCH' && !current) { answer(404, { code: 10008 }); return; }
@@ -66,19 +68,24 @@ export async function discordMessageServer(channel: string) {
         }
         if (current?.flags && (current.flags & 32768)) assert(v2, 'V2 flag cannot be removed');
         const createdId = id ?? String(900000000000000000n + BigInt(++serial));
-        const retained = body.attachments === undefined ? current?.attachments ?? [] : body.attachments.filter(a => typeof a.id === 'string').map(a => {
-          const existing = current?.attachments.find(file => file.id === a.id); assert(existing, 'Unknown retained attachment'); return existing;
+        const existingFiles = id ? messageFiles.get(id) ?? [] : [];
+        const retained = body.attachments === undefined ? existingFiles : body.attachments.filter(a => typeof a.id === 'string').map(a => {
+          const existing = existingFiles.find(file => file.id === a.id); assert(existing, 'Unknown retained attachment'); return existing;
         });
         const attached = uploads.map((file, index) => ({
           id: `${createdId}${index}`, filename: file.filename, size: file.bytes.length, content_type: file.contentType,
           url: `https://cdn.discordapp.com/attachments/${channel}/${createdId}${index}/${file.filename}?hm=synthetic`,
         }));
-        const next: WireMessage = { id: createdId, channel_id: channel, flags: current?.flags ?? 0, embeds: current?.embeds ?? [], components: current?.components ?? [], ...body, attachments: [...retained, ...attached] };
+        const files = [...retained, ...attached], used = new Set<string>();
+        const next: WireMessage = { id: createdId, channel_id: channel, flags: current?.flags ?? 0, embeds: current?.embeds ?? [], components: current?.components ?? [], ...body, attachments: [] };
         for (const component of allComponents(next)) for (const item of component.items ?? []) {
           if (!item.media.url.startsWith('attachment://')) continue;
-          const file = next.attachments.find(a => a.filename === item.media.url.slice('attachment://'.length));
+          const file = files.find(a => a.filename === item.media.url.slice('attachment://'.length));
           assert(file, 'Referenced attachment must exist'); item.media = { url: file.url, attachment_id: file.id };
+          used.add(file.id);
         }
+        next.attachments = files.filter(file => !used.has(file.id));
+        messageFiles.set(createdId, files);
         messages.set(createdId, next); answer(200, next);
       } catch (error) { answer(400, { code: 50035, message: String(error) }); }
     })().catch(error => { response.writeHead(500); response.end(JSON.stringify({ message: String(error) })); }); });

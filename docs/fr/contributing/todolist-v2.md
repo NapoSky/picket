@@ -20,6 +20,9 @@ Après la première liste V2, une version de repli doit conserver son lecteur V2
 Les images sont récupérées depuis les uploads Discord, contrôlées puis jointes aux messages publiés. Les clics
 conservent leurs identifiants de pièces jointes ; ils ne téléchargent ni ne renvoient les images. Leur contenu
 et celui des tâches restent dans Discord, sans nouvelle table ni migration de base de données.
+Discord expose les uploads des galeries via `media.attachment_id`, souvent avec un tableau `attachments` vide
+sur le message. Le lecteur V2 récupère ces identifiants et noms de fichiers pour les conserver à chaque édition.
+Ce code reste nécessaire après le retrait de V1.
 
 Les pages conservent 25 boutons au maximum ; 70 tâches courtes donnent 25 / 25 / 20. Les images restent sur le
 premier et le dernier message, avant les boutons, et disparaissent avec eux sans se déplacer. Une très longue
