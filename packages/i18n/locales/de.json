@@ -88,7 +88,7 @@
     "modal": {
       "title": "Neue Aufgabenliste",
       "label": "Aufgaben (eine pro Zeile)",
-      "placeholder": "__Vorbereitung__\nA・Kisten (x2)\n🇧- Lkw\nFreitext bleibt unverändert",
+      "placeholder": "__Plan__\nA・Kiste (x2)\nB- Lkw\n\n__Logi__\nC- Sprit\nD・Bmats\nE・Emats\nF・120mm\n\nFreitext bleibt unverändert",
       "topImage": "Bild oben (optional)",
       "bottomImage": "Bild unten (optional)"
     },

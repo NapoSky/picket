@@ -88,7 +88,7 @@
     "modal": {
       "title": "New todolist",
       "label": "Items (one per line)",
-      "placeholder": "__Prep__\nA・Crates (x2)\n🇧- Trucks\nFree text stays as written",
+      "placeholder": "__Prep__\nA・Crate (x2)\nB- Truck\n\n__Logi__\nC- Fuel\nD・Bmats\nE・Emats\nF・120mm\n\nFree text stays as written",
       "topImage": "Top image (optional)",
       "bottomImage": "Bottom image (optional)"
     },

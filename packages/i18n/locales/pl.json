@@ -88,7 +88,7 @@
     "modal": {
       "title": "Nowa lista zadań",
       "label": "Zadania (jedno w każdym wierszu)",
-      "placeholder": "__Przygotowania__\nA・Skrzynie (x2)\n🇧- Ciężarówki\nPozostały tekst pozostaje bez zmian",
+      "placeholder": "__Plan__\nA・Skrzynia (x2)\nB- Ciężarówki\n\n__Logi__\nC- Diesel\nD・Bmats\nE・Emats\nF・120mm\n\nTekst bez zmian",
       "topImage": "Obraz u góry (opcjonalnie)",
       "bottomImage": "Obraz u dołu (opcjonalnie)"
     },

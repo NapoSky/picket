@@ -88,7 +88,7 @@
     "modal": {
       "title": "Nouvelle todolist",
       "label": "Items (un par ligne)",
-      "placeholder": "__Prépa__\nA・Caisses (x2)\n🇧- Camions\nLe texte libre reste tel quel",
+      "placeholder": "__Prépa__\nA・Caisse (x2)\nB- Camions\n\n__Logi__\nC- Diesel\nD・Bmats\nE・Emats\nF・120mm\n\nTexte libre inchangé",
       "topImage": "Image en haut (facultatif)",
       "bottomImage": "Image en bas (facultatif)"
     },

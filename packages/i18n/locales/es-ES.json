@@ -88,7 +88,7 @@
     "modal": {
       "title": "Nueva lista de tareas",
       "label": "Tareas (una por línea)",
-      "placeholder": "__Preparación__\nA・Cajas (x2)\n🇧- Camiones\nEl texto libre se conserva tal cual",
+      "placeholder": "__Plan__\nA・Caja (x2)\nB- Camiones\n\n__Logi__\nC- Diésel\nD・Bmats\nE・Emats\nF・120mm\n\nTexto libre conservado",
       "topImage": "Imagen superior (opcional)",
       "bottomImage": "Imagen inferior (opcional)"
     },

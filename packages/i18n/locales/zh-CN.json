@@ -88,7 +88,7 @@
     "modal": {
       "title": "新建待办清单",
       "label": "清单项目（每行一项）",
-      "placeholder": "__准备工作__\nA・物资箱（x2）\n🇧- 卡车\n普通文本会原样保留",
+      "placeholder": "__准备工作__\nA・物资箱 (x2)\nB- 卡车\n\n__后勤__\nC- 柴油\nD・基础材料\nE・爆炸材料\nF・120mm\n\n普通文本会原样保留",
       "topImage": "顶部图片（可选）",
       "bottomImage": "底部图片（可选）"
     },
