@@ -522,6 +522,7 @@
     "exclusions": "排除的频道",
     "none": "无",
     "afk": "机器人和服务器的挂机频道始终被排除。",
+    "overviewChannelVisibility": "服务器内所有成员都可以查看概览。概览可能显示已跟踪频道的名称和累计语音时长，包括私密频道。",
     "chooseChannels": "选择要排除的语音频道",
     "clearChannels": "清空排除列表",
     "dashboard": "打开统计面板",

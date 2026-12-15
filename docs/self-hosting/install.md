@@ -159,6 +159,9 @@ Use a dedicated host name for the interactions endpoint. Make sure **no challeng
 `POST /interactions`: Discord must reach PICKET with the request body unchanged, otherwise the signature check fails
 and Discord refuses the endpoint.
 
+For an origin that should only accept HTTPS from Cloudflare, see
+[Restrict port 443 to Cloudflare](./configuration#restrict-port-443-to-cloudflare).
+
 ## Optional automation
 
 The rollout commands above are sufficient to update your instance. If you choose to automate, use your own scheduler or CI. The repository workflow and official instance access are documented separately for its [maintainers](../contributing/official-instance).

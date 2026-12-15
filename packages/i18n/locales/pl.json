@@ -526,6 +526,7 @@
     "exclusions": "Wykluczone kanały",
     "none": "Brak",
     "afk": "Boty i kanał AFK serwera są zawsze wykluczone.",
+    "overviewChannelVisibility": "Podsumowanie jest dostępne dla wszystkich członków serwera i może pokazywać nazwy oraz łączny czas rozmów na monitorowanych kanałach, także prywatnych.",
     "chooseChannels": "Wybierz wykluczone kanały głosowe",
     "clearChannels": "Usuń wykluczenia",
     "dashboard": "Otwórz panel statystyk",

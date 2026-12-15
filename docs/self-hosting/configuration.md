@@ -78,6 +78,102 @@ SQL stays open until existing interactions and workers finish. The final exit de
 and margin if configuring another supervisor. A background job exceeding this deadline is interrupted after
 the HTTP listener has drained.
 
+## Restrict port 443 to Cloudflare
+
+If Cloudflare proxies your PICKET domains and you manage the Linux host's firewall, you can allow incoming
+`TCP/443` only from Cloudflare's published [IPv4 ranges](https://www.cloudflare.com/ips-v4) and
+[IPv6 ranges](https://www.cloudflare.com/ips-v6). The proxied DNS record and **Full (strict)** TLS mode
+still need a separate firewall rule to block direct connections to the origin.
+[Cloudflare's origin protection guide](https://developers.cloudflare.com/fundamentals/concepts/cloudflare-ip-addresses/#block-other-ip-addresses-recommended)
+
+**This is a host-level rule.** It applies to every service or domain sharing `TCP/443` on a selected origin
+IP, even outside PICKET. If another HTTPS service needs direct access, give it a separate origin IP. The
+examples target incoming `TCP/443`, as used by the bundled Traefik.
+
+Choose one method below. Both filter traffic **before Docker rewrites the destination**, so they cover
+connections forwarded to Traefik as well as a listener on the host. A rule in `INPUT` alone may miss
+Docker-published ports. Replace `WAN_IF` with the public interface and the `ORIGIN_IP*` placeholders with
+the addresses on which the host receives origin traffic. Where Docker publishes 443 on several public
+addresses or interfaces, cover every path to the origin. Use the complete current Cloudflare ranges for each
+public address family before applying the example. [Docker's firewall documentation](https://docs.docker.com/engine/network/packet-filtering-firewalls/)
+
+### nftables
+
+Save this example as `picket-cloudflare.nft`. Replace each `CF_IPV*_CIDRS` placeholder with the complete
+comma-separated list for that family. The separate table adds a filter ahead of Docker's destination NAT.
+If the origin is reachable over only one address family, omit the set and rule for the unused family.
+
+```text
+table inet picket_cloudflare {
+    set cloudflare4 {
+        type ipv4_addr
+        flags interval
+        elements = { CF_IPV4_CIDRS }
+    }
+
+    set cloudflare6 {
+        type ipv6_addr
+        flags interval
+        elements = { CF_IPV6_CIDRS }
+    }
+
+    chain https_ingress {
+        type filter hook prerouting priority -110; policy accept;
+        iifname "WAN_IF" ip daddr ORIGIN_IPV4 tcp dport 443 ip saddr != @cloudflare4 counter drop
+        iifname "WAN_IF" ip6 daddr ORIGIN_IPV6 tcp dport 443 ip6 saddr != @cloudflare6 counter drop
+    }
+}
+```
+
+Check and load the example with `sudo nft -c -f picket-cloudflare.nft` and
+`sudo nft -f picket-cloudflare.nft`. To roll it back, run `sudo nft delete table inet picket_cloudflare`.
+
+### iptables and ip6tables
+
+Create a separate rules file for each public address family, such as `picket-cloudflare.v4` and
+`picket-cloudflare.v6`. Replace the `CF_CIDR` line with one line per Cloudflare range for that file and
+`ORIGIN_IP` with the host's address in the same family.
+`RETURN` lets matching traffic continue through the existing firewall. The final `DROP` blocks the other
+sources selected by the jump.
+
+```text
+*raw
+:PICKET_CF_HTTPS - [0:0]
+-A PICKET_CF_HTTPS -s CF_CIDR -j RETURN
+-A PICKET_CF_HTTPS -j DROP
+-I PREROUTING 1 -i WAN_IF -d ORIGIN_IP -p tcp --dport 443 -j PICKET_CF_HTTPS
+COMMIT
+```
+
+Check the files for the address families you use.
+
+```sh
+sudo iptables-restore --test --noflush picket-cloudflare.v4
+sudo ip6tables-restore --test --noflush picket-cloudflare.v6
+```
+
+Once the checks pass, load each file once with `--noflush` to preserve the existing rules.
+
+```sh
+sudo iptables-restore --noflush picket-cloudflare.v4
+sudo ip6tables-restore --noflush picket-cloudflare.v6
+```
+
+To roll back, remove the jump for each family you configured, using the same interface and addresses.
+
+```sh
+sudo iptables -t raw -D PREROUTING -i WAN_IF -d ORIGIN_IPV4 -p tcp --dport 443 -j PICKET_CF_HTTPS
+sudo ip6tables -t raw -D PREROUTING -i WAN_IF -d ORIGIN_IPV6 -p tcp --dport 443 -j PICKET_CF_HTTPS
+```
+
+### Verify and keep the rules
+
+From outside the host, verify that the proxied HTTPS domains and Discord interactions still work. Check from
+a non-Cloudflare network that a direct TCP connection to the origin IP on port 443 is blocked for each public
+address family. After verification, persist the rules using your host's existing firewall setup and keep their
+Cloudflare ranges up to date. Cloudflare's ranges are shared across customers. To authenticate your Cloudflare
+zone specifically, see [Authenticated Origin Pulls](https://developers.cloudflare.com/ssl/origin-configuration/authenticated-origin-pull/).
+
 ## Migrations
 
 Used by the `migrate` task only, with the database **owner** role:

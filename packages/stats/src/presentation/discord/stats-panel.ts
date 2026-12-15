@@ -105,7 +105,11 @@ export function createStatsPanel(deps: StatsPanelDependencies) {
     components.push(
       {
         kind: 'text',
-        text: `${context.t('stats.exclusions')}: ${config.excludedChannels.map((c) => `<#${c}>`).join(', ') || context.t('stats.none')}\n${context.t('stats.afk')}`,
+        text: [
+          `${context.t('stats.exclusions')}: ${config.excludedChannels.map((c) => `<#${c}>`).join(', ') || context.t('stats.none')}`,
+          context.t('stats.afk'),
+          context.t('stats.overviewChannelVisibility'),
+        ].join('\n'),
       },
       {
         kind: 'channelSelect',

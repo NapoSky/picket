@@ -162,7 +162,9 @@ it.each(['add', 'remove'])('rechecks admin access before %s and hides mutation c
 it.each(createI18n().locales)('preserves contextual navigation through all settings actions in %s', async locale => {
   for (const fromSettings of [false, true]) {
     const h = setup(locale);
-    expect(hasHome(await h.open(fromSettings))).toBe(fromSettings);
+    const initial = await h.open(fromSettings);
+    expect(hasHome(initial)).toBe(fromSettings);
+    expect(panelText(initial)).toContain(h.context.t('stats.overviewChannelVisibility'));
     expect(hasHome(await h.click('refresh'))).toBe(fromSettings);
     expect(h.store.configure).not.toHaveBeenCalled();
     expect(hasHome(await h.click('exclude', { componentKind: 'channelSelect', selectedValues: ['invalid'] }))).toBe(fromSettings);

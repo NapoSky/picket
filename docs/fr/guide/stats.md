@@ -56,7 +56,10 @@ Supposons que votre groupe utilise les rôles **Membre** et **Logistique**, et s
    ajout conserve les rôles déjà configurés. Une personne possédant au moins un des deux rôles sera suivie.
    Utilisez **Retirer un rôle** pour retirer un rôle précis, y compris `@everyone` s'il est présent.
    Ces rôles définissent aussi l'accès membre général à PICKET.
-3. **Choisissez les salons exclus**, par exemple **Pause**. Les bots et le salon AFK natif sont déjà exclus.
+3. **Choisissez les salons exclus**, par exemple **Pause**. La vue d’ensemble est accessible à tous les membres du
+   serveur. Elle peut afficher le nom et le temps vocal cumulé des salons suivis, même privés. Excluez les salons
+   sensibles avant d’activer la collecte. Une exclusion arrête la collecte future. L’historique déjà enregistré
+   suit la durée de conservation habituelle. Les bots et le salon AFK natif sont déjà exclus.
 4. Cliquez sur **Activer**. Les connexions, déconnexions et changements de salon éligibles commencent à alimenter
    les statistiques ; aucun historique antérieur n'est importé.
 5. Ouvrez **[le dashboard](https://stats.picket-foxhole.com)** ou lancez `/stats link`, cliquez sur **Continuer avec
