@@ -78,6 +78,109 @@ le drainage du proxy plus 75 secondes. Compose prévoit 15 secondes de drainage 
 avec un autre superviseur, prévoyez au moins le drainage plus 75 secondes et une marge. Un job dépassant
 ce délai est interrompu après le drainage de l'écoute HTTP.
 
+## Limiter le port 443 à Cloudflare
+
+Si Cloudflare sert de proxy pour vos domaines PICKET et que vous gérez le pare-feu de l’hôte Linux, vous
+pouvez réserver le `TCP/443` entrant aux [plages IPv4](https://www.cloudflare.com/ips-v4) et
+[IPv6](https://www.cloudflare.com/ips-v6) publiées par Cloudflare. Le proxy DNS et le mode TLS **Full (strict)**
+demandent une règle de pare-feu distincte pour bloquer les connexions directes à l’origine.
+[Guide Cloudflare sur la protection de l’origine](https://developers.cloudflare.com/fundamentals/concepts/cloudflare-ip-addresses/#block-other-ip-addresses-recommended)
+
+**La règle s’applique à l’échelle de l’hôte.** Elle concerne tous les services et domaines partageant le
+`TCP/443` sur une IP d’origine ciblée, même en dehors de PICKET. Si un autre service HTTPS doit rester
+joignable en direct, attribuez-lui une IP d’origine distincte. Les exemples ciblent uniquement le
+`TCP/443` entrant, utilisé par le Traefik fourni.
+
+Choisissez l’une des deux méthodes ci-dessous. Elles filtrent le trafic **avant que Docker réécrive la
+destination** et couvrent ainsi les connexions redirigées vers Traefik comme celles destinées à une écoute
+sur l’hôte. Une règle dans `INPUT` seule peut manquer les ports publiés par Docker. Remplacez `WAN_IF` par
+le nom de votre interface publique et les valeurs `ORIGIN_IP*` par les adresses sur lesquelles l’hôte reçoit
+le trafic destiné à l’origine. Si Docker publie le 443 sur plusieurs adresses ou interfaces publiques,
+couvrez tous les chemins vers l’origine. Renseignez la liste Cloudflare complète et à jour pour chaque
+famille d’adresses publique avant d’appliquer l’exemple. [Documentation Docker sur le pare-feu](https://docs.docker.com/engine/network/packet-filtering-firewalls/)
+
+### nftables
+
+Enregistrez cet exemple dans `picket-cloudflare.nft`. Remplacez chaque valeur `CF_IPV*_CIDRS` par la liste
+complète, séparée par des virgules, de la famille correspondante. La table dédiée applique le filtre avant
+la traduction d’adresse de destination de Docker. Si l’origine n’est joignable que sur une seule famille
+d’adresses, retirez l’ensemble d’adresses et la règle de la famille inutilisée.
+
+```text
+table inet picket_cloudflare {
+    set cloudflare4 {
+        type ipv4_addr
+        flags interval
+        elements = { CF_IPV4_CIDRS }
+    }
+
+    set cloudflare6 {
+        type ipv6_addr
+        flags interval
+        elements = { CF_IPV6_CIDRS }
+    }
+
+    chain https_ingress {
+        type filter hook prerouting priority -110; policy accept;
+        iifname "WAN_IF" ip daddr ORIGIN_IPV4 tcp dport 443 ip saddr != @cloudflare4 counter drop
+        iifname "WAN_IF" ip6 daddr ORIGIN_IPV6 tcp dport 443 ip6 saddr != @cloudflare6 counter drop
+    }
+}
+```
+
+Vérifiez l’exemple avec `sudo nft -c -f picket-cloudflare.nft`, puis chargez-le avec
+`sudo nft -f picket-cloudflare.nft`. Pour revenir en arrière, exécutez
+`sudo nft delete table inet picket_cloudflare`.
+
+### iptables et ip6tables
+
+Préparez un fichier de règles par famille publique, par exemple `picket-cloudflare.v4` et
+`picket-cloudflare.v6`. Remplacez la ligne `CF_CIDR` par une ligne pour chaque plage Cloudflare du fichier
+et `ORIGIN_IP` par l’adresse de l’hôte dans la même famille. `RETURN` laisse le trafic correspondant
+poursuivre son chemin dans le pare-feu existant.
+Le `DROP` final bloque les autres sources sélectionnées par le saut de chaîne.
+
+```text
+*raw
+:PICKET_CF_HTTPS - [0:0]
+-A PICKET_CF_HTTPS -s CF_CIDR -j RETURN
+-A PICKET_CF_HTTPS -j DROP
+-I PREROUTING 1 -i WAN_IF -d ORIGIN_IP -p tcp --dport 443 -j PICKET_CF_HTTPS
+COMMIT
+```
+
+Vérifiez les fichiers des familles d’adresses que vous utilisez.
+
+```sh
+sudo iptables-restore --test --noflush picket-cloudflare.v4
+sudo ip6tables-restore --test --noflush picket-cloudflare.v6
+```
+
+Une fois les vérifications passées, chargez chaque fichier une seule fois avec `--noflush` pour préserver les
+règles existantes.
+
+```sh
+sudo iptables-restore --noflush picket-cloudflare.v4
+sudo ip6tables-restore --noflush picket-cloudflare.v6
+```
+
+Pour revenir en arrière, retirez le saut de chaîne pour chaque famille configurée en utilisant
+le même nom d’interface et les mêmes adresses.
+
+```sh
+sudo iptables -t raw -D PREROUTING -i WAN_IF -d ORIGIN_IPV4 -p tcp --dport 443 -j PICKET_CF_HTTPS
+sudo ip6tables -t raw -D PREROUTING -i WAN_IF -d ORIGIN_IPV6 -p tcp --dport 443 -j PICKET_CF_HTTPS
+```
+
+### Vérifier et conserver les règles
+
+Depuis l’extérieur de l’hôte, vérifiez que les domaines HTTPS proxifiés et les interactions Discord
+fonctionnent toujours. Depuis un réseau hors Cloudflare, vérifiez qu’une connexion TCP directe au 443 de
+l’IP d’origine est bloquée pour chaque famille publique. Une fois les tests passés, rendez les règles
+persistantes avec le mécanisme de pare-feu de votre hôte et maintenez les plages Cloudflare à jour.
+Ces plages sont partagées entre les clients Cloudflare. Pour authentifier votre zone Cloudflare en
+particulier, consultez [Authenticated Origin Pulls](https://developers.cloudflare.com/ssl/origin-configuration/authenticated-origin-pull/).
+
 ## Migrations
 
 Utilisées par la tâche `migrate` uniquement, avec le rôle **propriétaire** de la base :

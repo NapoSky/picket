@@ -54,7 +54,10 @@ Suppose your group uses the **Member** and **Logistics** roles and wants to excl
 2. **Add member roles**: use **Add a role** to add **Member**, then **Logistics**. Each addition keeps the roles
    already configured. A person holding either role will be tracked. Use **Remove a role** to remove a specific
    role, including `@everyone` if present. These roles also define PICKET's general member access.
-3. **Choose excluded channels**, such as **Break room**. Bots and the native AFK channel are already excluded.
+3. **Choose excluded channels**, such as **Break room**. The overview is available to all server members and can
+   show the names and total voice time of tracked channels, including private channels. Exclude sensitive channels
+   before enabling collection. Exclusion stops future collection. Existing history follows the usual retention
+   period. Bots and the native AFK channel are already excluded.
 4. Click **Enable**. Eligible joins, leaves and channel changes begin contributing to statistics; earlier history
    is not imported.
 5. Open **[the dashboard](https://stats.picket-foxhole.com)** or run `/stats link`, click **SSO Discord**,

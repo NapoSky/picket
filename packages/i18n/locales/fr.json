@@ -522,6 +522,7 @@
     "exclusions": "Salons exclus",
     "none": "Aucun",
     "afk": "Les bots et le salon AFK du serveur sont toujours exclus.",
+    "overviewChannelVisibility": "La vue d’ensemble est accessible à tous les membres du serveur. Elle peut afficher le nom et le temps vocal cumulé des salons suivis, même privés.",
     "chooseChannels": "Choisissez les salons vocaux à exclure",
     "clearChannels": "Retirer les exclusions",
     "dashboard": "Ouvrir le dashboard",

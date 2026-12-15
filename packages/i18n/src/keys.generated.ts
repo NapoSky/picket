@@ -293,6 +293,7 @@ export type MessageKey =
   | 'stats.optIn'
   | 'stats.optOut'
   | 'stats.optedOut'
+  | 'stats.overviewChannelVisibility'
   | 'stats.privacyHelp'
   | 'stats.privacyTitle'
   | 'stats.retention'

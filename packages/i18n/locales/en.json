@@ -522,6 +522,7 @@
     "exclusions": "Excluded channels",
     "none": "None",
     "afk": "Bots and the server AFK channel are always excluded.",
+    "overviewChannelVisibility": "The overview is available to all server members and can show the names and total voice time of tracked channels, including private channels.",
     "chooseChannels": "Choose excluded voice channels",
     "clearChannels": "Clear exclusions",
     "dashboard": "Open the dashboard",

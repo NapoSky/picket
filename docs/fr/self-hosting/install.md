@@ -165,6 +165,9 @@ Utilisez un nom d'hôte dédié au point d'accès des interactions. Vérifiez qu
 règle WAF** ne répond à `POST /interactions` : Discord doit joindre PICKET avec le corps de la requête inchangé, sinon la
 vérification de signature échoue et Discord refuse le point d'accès.
 
+Pour réserver l’accès HTTPS à l’origine à Cloudflare, voir
+[Limiter le port 443 à Cloudflare](./configuration#limiter-le-port-443-a-cloudflare).
+
 ## Automatisation facultative
 
 Les commandes de rollout ci-dessus suffisent pour mettre à jour votre instance. Si vous choisissez d’automatiser, utilisez votre propre ordonnanceur ou CI. Le workflow du dépôt et les accès de l’instance officielle sont documentés séparément pour ses [mainteneurs](../contributing/official-instance).
