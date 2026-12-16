@@ -3,9 +3,6 @@ import { MessageId } from '@picket/kernel';
 
 export const TODOLIST_NAMESPACE = 'td';
 export const TODOLIST_VERSION = 1;
-// TEMPORARY V1: payload of an old already-open modal; remove with its dedicated compatibility tests.
-// Do not remove the td:1 protocol above: V2 task buttons and forms still use it.
-export const CREATE_MODAL_PAYLOAD = 'create';
 export const CREATE_V2_MODAL_PAYLOAD = 'create_v2';
 export const CONTENT_FIELD_ID = 'content';
 export const TOP_IMAGE_FIELD_ID = 'top_image';

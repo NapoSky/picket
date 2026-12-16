@@ -3,7 +3,6 @@ import { LockTimeoutError, type KeyedLock } from '@picket/coordination';
 import type { ChannelId, MessageId } from '@picket/kernel';
 import { tickItem } from '../domain/tick';
 import { readComponentPage, updateComponentPage } from './page-view';
-import { itemButtons, readLegacyPage, updateLegacyPage } from './legacy-page'; // TEMPORARY V1
 
 export type TickResult =
   | { readonly kind: 'updated' }
@@ -11,7 +10,9 @@ export type TickResult =
   | { readonly kind: 'completed'; readonly page: number; readonly total: number }
   /** Item no longer open: another click got there first, or the button is stale. */
   | { readonly kind: 'already_done' }
-  /** The message no longer has a readable embed. */
+  /** Historical embeds are kept unchanged; the member must recreate the list. */
+  | { readonly kind: 'retired' }
+  /** The message no longer has a readable V2 page. */
   | { readonly kind: 'unreadable' }
   /** The message was deleted meanwhile. */
   | { readonly kind: 'gone' }
@@ -54,9 +55,10 @@ export class TickTodolistItem {
 
   async #tick(channelId: ChannelId, messageId: MessageId, index: number): Promise<TickResult> {
     const message = await this.#messaging.fetch(channelId, messageId);
-    // TEMPORARY V1 COMPATIBILITY: retire only readLegacyPage/updateLegacyPage and this fallback.
-    // V2 keeps td:1 button IDs and the shared tick/lock/completion logic below.
-    const state = message.panel ? readComponentPage(message) : readLegacyPage(message);
+    // Keep old td:1 buttons routable so members receive a retirement reply without losing their history.
+    // This guard only identifies the old format; no legacy task parsing, editing or deletion remains.
+    if (!message.panel) return message.embeds.some(embed => Boolean(embed.description)) ? { kind: 'retired' } : { kind: 'unreadable' };
+    const state = readComponentPage(message);
     if (!state) return { kind: 'unreadable' };
 
     const outcome = tickItem(state.description, index);
@@ -73,10 +75,7 @@ export class TickTodolistItem {
       return { kind: 'completed', ...position };
     }
 
-    // TEMPORARY V1: remove only the updateLegacyPage alternative; keep the V2 edit and shared lifecycle.
-    await this.#messaging.edit(channelId, messageId, message.panel
-      ? updateComponentPage(message, outcome.description, outcome.openIndexes, state.linkedPages)
-      : updateLegacyPage(state, outcome.description, itemButtons(outcome.openIndexes)));
+    await this.#messaging.edit(channelId, messageId, updateComponentPage(message, outcome.description, outcome.openIndexes, state.linkedPages));
     return { kind: 'updated' };
   }
 }

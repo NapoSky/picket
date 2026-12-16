@@ -6,6 +6,13 @@ right in Discord. Each task has a button; members click as they make progress, a
 You can group tasks into categories and specify quantities. When every task in a message is done, PICKET deletes
 that message: only pages that still need work remain in the channel.
 
+::: warning Legacy todolists
+On the official instance, support for the former embed format ends on **1 January 2027**. Its messages remain
+visible, but clicking an old button asks you to recreate the list with `/todolist create`. Current lists,
+including their images and progress, continue to work. For self-hosted instances, retirement takes effect
+when updating to this version.
+:::
+
 ## Who can do what?
 
 These are **PICKET access levels** configured for your server, rather than your ranks in the game.
