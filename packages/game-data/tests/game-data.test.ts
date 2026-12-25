@@ -96,6 +96,14 @@ describe('game data search', () => {
 });
 
 describe('places (a location, whatever its region)', () => {
+  it('suggests Breaker Town in Stlican Shelf and resolves its timer location identifier', () => {
+    const [first] = searchPlaces('breaker town');
+    expect(first && placeLabel(first)).toBe('Breaker Town (Stlican Shelf)');
+    expect(first && placeValue(first)).toBe('stlicanshelf.breakertown');
+    expect(resolvePlace('stlicanshelf.breakertown')).toEqual(first);
+    expect(findLocation('stlicanshelf', 'cavilltown')?.name).toBe('Cavilltown');
+  });
+
   it('finds a location by its name first, labelled with its region', () => {
     const [first] = searchPlaces("mercy's");
     expect(first && placeLabel(first)).toBe("Mercy's Wail (Allod's Bight)");

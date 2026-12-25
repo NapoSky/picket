@@ -18,7 +18,7 @@ export interface GameRegion {
 }
 
 /** Dataset version: increment when a name or key changes. */
-export const GAME_DATA_VERSION = '2026.03';
+export const GAME_DATA_VERSION = '2026.12';
 
 /** Lowercase, without accents, punctuation or spaces: used as a key and search input. */
 export function normalizeText(value: string): string {
