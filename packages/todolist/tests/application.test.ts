@@ -122,14 +122,7 @@ describe('CreateTodolist', () => {
   });
 });
 
-describe('TickTodolistItem legacy compatibility (TEMPORARY V1)', () => {
-  const publish = async (messaging: InMemoryMessaging, text: string) => {
-    const fixture = legacyFixture(messaging), prepared = fixture.prepare(text, texts);
-    if (!prepared.ok) throw new Error('Legacy fixture failed');
-    const result = await fixture.publish(channel, prepared.value);
-    if (!result.ok) throw new Error('Legacy fixture publication failed');
-    return result.value;
-  };
+describe('TickTodolistItem V2 lifecycle', () => {
   function setup(latencyMs = 0, lock: KeyedLock = new InMemoryKeyedLock()) {
     const messaging = new InMemoryMessaging();
     messaging.latencyMs = latencyMs;
@@ -221,7 +214,7 @@ describe('TickTodolistItem legacy compatibility (TEMPORARY V1)', () => {
     expect(await tick.execute(channel, id as MessageId, 0)).toEqual({ kind: 'gone' });
   });
 
-  it('TDL-EC-19: a message without a readable embed is reported instead of crashing', async () => {
+  it('TDL-EC-19: a message without a readable V2 page is reported instead of crashing', async () => {
     const { messaging, tick } = setup();
     const id = await messaging.send(channel, { embeds: [], buttons: [] });
     expect(await tick.execute(channel, id, 0)).toEqual({ kind: 'unreadable' });
@@ -268,5 +261,25 @@ describe('TickTodolistItem legacy compatibility (TEMPORARY V1)', () => {
       throw new TypeError('bug');
     };
     await expect(tick.execute(channel, id as MessageId, 0)).rejects.toThrow('bug');
+  });
+});
+
+describe('Retired V1 todolists', () => {
+  it.each([1, 25, 70])('rejects old lists of %i tasks without changing their history or a neighbouring V2 list', async count => {
+    const messaging = new InMemoryMessaging(), fixture = legacyFixture(messaging);
+    const prepared = fixture.prepare(numbered(count), texts);
+    if (!prepared.ok) throw new Error('Fixture failed');
+    const old = await fixture.publish(channel, prepared.value);
+    if (!old.ok) throw new Error('Publish failed');
+    await publish(messaging, 'A・New task (x3)\nB・Other');
+    const before = structuredClone(messaging.list(channel));
+    const tick = new TickTodolistItem(messaging, new InMemoryKeyedLock());
+    messaging.calls.length = 0;
+    for (const id of old.value) {
+      expect(await tick.execute(channel, id, 0)).toEqual({ kind: 'retired' });
+      expect(await tick.execute(channel, id, 24)).toEqual({ kind: 'retired' });
+    }
+    expect(messaging.list(channel)).toEqual(before);
+    expect(messaging.calls).toEqual(old.value.flatMap(id => [`fetch:${id}`, `fetch:${id}`]));
   });
 });

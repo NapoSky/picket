@@ -111,6 +111,7 @@
       "cannotPost": "无法在此频道发布。请检查我的频道权限后重试。",
       "cannotEdit": "无法更新此清单。请检查我的频道权限。",
       "unreadable": "此清单已无法读取。请删除后重新创建。",
+      "retired": "此待办清单使用的旧格式已停止支持。请使用 /todolist create 重新创建，原始内容已保留。",
       "busy": "此清单正在处理中，请重试。",
       "noChannel": "此频道不支持待办清单。",
       "invalidImage": "每个字段最多选择一张 PNG、JPEG、GIF 或 WebP 图片。",

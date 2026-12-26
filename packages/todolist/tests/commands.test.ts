@@ -25,6 +25,7 @@ import {
   recordingLogger,
   testI18n,
 } from '@picket/testing';
+import { legacyFixture } from './legacy-fixture';
 
 const channel = ChannelId.assert('600000000000000001');
 const VIEW = 1n << 10n;
@@ -129,12 +130,14 @@ describe('/todolist create', () => {
 });
 
 describe('todolist modal submission', () => {
-  it('TEMPORARY V1: accepts an old open text-only modal and publishes V2', async () => {
+  it('rejects an old open form without publishing a message or downloading images', async () => {
     const h = harness();
     const reply = await h.handle({ kind: 'modal', customId: 'td:1:create', fields: { content: 'A・a' }, channelId: channel });
-    expect(reply.kind).toBe('deferred');
-    expect(h.posted()[0]?.view.panel).toBeDefined();
-    expect(h.posted()[0]?.view.embeds).toEqual([]);
+    expect(reply.kind).toBe('message');
+    expect(h.text(reply)).toContain('no longer available');
+    expect(h.posted()).toEqual([]);
+    expect(h.messaging.calls).toEqual([]);
+    expect(h.images.download).not.toHaveBeenCalled();
   });
 
   it('acknowledges at once, posts every page publicly, then confirms privately', async () => {
@@ -328,6 +331,21 @@ describe('todolist buttons', () => {
     replies.replies.length = 0;
     await click(blank, 0);
     expect(replies.contents).toEqual(['This list can no longer be read. Delete it and create a new one.']);
+  });
+
+  it.each(['en', 'fr', 'de', 'es-ES', 'pt-BR', 'pl', 'zh-CN'])('explains retirement in %s without modifying the old message', async locale => {
+    const h = harness(), fixture = legacyFixture(h.messaging);
+    const prepared = fixture.prepare('A・Old task (x2)', { title: '📋 Old list', footer: (p, n) => `${p}/${n}` });
+    if (!prepared.ok) throw new Error('Fixture failed');
+    const published = await fixture.publish(channel, prepared.value);
+    if (!published.ok) throw new Error('Publish failed');
+    const before = structuredClone(h.posted());
+    h.messaging.calls.length = 0;
+    const reply = await h.handle({ kind: 'component', locale, customId: 'td:1:i0', message: { id: published.value[0]!, channelId: channel } });
+    expect(reply).toMatchObject({ kind: 'deferred', ephemeral: true, update: true });
+    expect(h.replies.contents).toEqual([testI18n.translator(locale).t('todolist.errors.retired')]);
+    expect(h.posted()).toEqual(before);
+    expect(h.messaging.calls).toEqual([`fetch:${published.value[0]}`]);
   });
 
   it('logs who did what, since nothing else records it (TDL-EC-16)', async () => {

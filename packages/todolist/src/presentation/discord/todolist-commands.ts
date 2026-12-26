@@ -14,7 +14,6 @@ import type { TodolistCreationObserver } from '../../application/todolist-creati
 import {
   CONTENT_FIELD_ID,
   TOP_IMAGE_FIELD_ID, BOTTOM_IMAGE_FIELD_ID,
-  CREATE_MODAL_PAYLOAD, // TEMPORARY V1: old open forms only; new forms always use create_v2.
   CREATE_V2_MODAL_PAYLOAD,
   TODOLIST_NAMESPACE,
   TODOLIST_VERSION,
@@ -92,6 +91,8 @@ function tickReply(result: TickResult, t: T): Reply | null {
       return ephemeral(t('todolist.alreadyDone'));
     case 'unreadable':
       return ephemeral(t('todolist.errors.unreadable'));
+    case 'retired':
+      return ephemeral(t('todolist.errors.retired'));
     case 'busy':
       return ephemeral(t('todolist.errors.busy'));
     case 'discord_error':
@@ -136,8 +137,7 @@ export function todolistCommands(): CommandEntry[] {
 
 export function todolistFamily(deps: { create: CreateTodolist; tick: TickTodolistItem; images?: ImageDownloads; created?: TodolistCreationObserver }): ComponentFamily {
   const onModal: ComponentHandler = async ({ guildId, interaction, logger, payload, t }) => {
-    // TEMPORARY V1: remove the CREATE_MODAL_PAYLOAD alternative after retirement, preserving V2.
-    if (payload !== CREATE_MODAL_PAYLOAD && payload !== CREATE_V2_MODAL_PAYLOAD) return ephemeral(t('errors.expired'));
+    if (payload !== CREATE_V2_MODAL_PAYLOAD) return ephemeral(t('errors.expired'));
     const channelId = interaction.channelId;
     if (channelId === null) return ephemeral(t('todolist.errors.noChannel'));
     // Permissions may have changed since the modal opened.
@@ -145,7 +145,6 @@ export function todolistFamily(deps: { create: CreateTodolist; tick: TickTodolis
     if (missing) return missing;
 
     const text = interaction.fields[CONTENT_FIELD_ID] ?? '';
-    // Accept old open forms too; every successful submission now creates a V2 list.
     const prepared = deps.create.prepare(text, pageTexts(t));
     // Reject immediately: no deferred waiting for invalid input.
     if (!prepared.ok) return ephemeral(prepared.error.code === 'empty' ? prepareErrorText(prepared.error, t) : withEcho(prepareErrorText(prepared.error, t), text, t));

@@ -111,6 +111,7 @@
       "cannotPost": "Ich konnte in diesem Kanal nichts veröffentlichen. Prüfe meine Berechtigungen und versuche es erneut.",
       "cannotEdit": "Ich konnte diese Liste nicht aktualisieren. Prüfe meine Berechtigungen in diesem Kanal.",
       "unreadable": "Diese Liste kann nicht mehr gelesen werden. Lösche sie und erstelle eine neue.",
+      "retired": "Diese Aufgabenliste verwendet ein nicht mehr unterstütztes Format. Erstelle sie mit /todolist create neu. Der ursprüngliche Inhalt bleibt erhalten.",
       "busy": "Diese Liste wird gerade bearbeitet. Bitte versuche es erneut.",
       "noChannel": "In diesem Kanal kann keine Aufgabenliste erstellt werden.",
       "invalidImage": "Wähle pro Feld höchstens ein PNG-, JPEG-, GIF- oder WebP-Bild.",
