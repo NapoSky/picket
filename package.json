@@ -4,7 +4,7 @@
   "private": true,
   "description": "PICKET - Discord bot for Foxhole regiments (todo lists, timers, war log, voice statistics and temporary voice channels)",
   "license": "PolyForm-Noncommercial-1.0.0",
-  "packageManager": "pnpm@12.6.0",
+  "packageManager": "pnpm@12.30.1",
   "engines": {
     "node": ">=24.22.1"
   },
