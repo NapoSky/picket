@@ -7,6 +7,13 @@ tout le monde voit la progression.
 Vous pouvez regrouper les tâches par catégorie et indiquer des quantités. Quand toutes les tâches d'un message sont
 terminées, PICKET le supprime : seules les pages qui demandent encore du travail restent dans le canal.
 
+::: warning Anciennes todolists
+Sur l'instance officielle, la prise en charge de l'ancien format embed prend fin le **1er janvier 2027**. Les
+messages restent visibles, mais leurs boutons invitent à recréer la liste avec `/todolist create`. Les listes au
+format actuel, leurs images et leur progression continuent de fonctionner. Sur une instance auto-hébergée,
+le retrait prend effet lors de la mise à jour vers cette version.
+:::
+
 ## Qui peut faire quoi ?
 
 Les niveaux ci-dessous sont les accès **PICKET** configurés pour votre serveur, pas vos grades en jeu.

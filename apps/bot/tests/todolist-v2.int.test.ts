@@ -5,12 +5,22 @@ import { ChannelId, noopLogger, Secret, systemClock } from '@picket/kernel';
 import { CreateTodolist, parseItemPayload } from '@picket/todolist';
 import { createTestDatabase, createTestKeys, InMemoryInteractionReplies, queryAsAdmin, testI18n, type TestDatabase } from '@picket/testing';
 import { buildPipeline, type CompositionOptions } from '../src/composition';
-// TEMPORARY V1: fixture used only by the explicitly tagged coexistence cases below.
+// Historical embeds exist only as fixtures for retirement rejection tests.
 import { legacyFixture } from '../../../packages/todolist/tests/legacy-fixture';
 import { allComponents, discordMessageServer, type WireMessage } from './discord-message-server';
 
 const CHANNEL = ChannelId.assert('600000000000000081'), GUILD = '700000000000000081';
 const numbered = (n: number) => Array.from({ length: n }, (_, i) => `A・item ${i}`).join('\n');
+function quantityCategoryList(): string {
+  const lines: string[] = ['Note before', '__**Alpha**__'];
+  for (let index = 0; index < 70; index++) {
+    if (index === 30) lines.push('__Bravo__');
+    if (index === 55) lines.push('**__Charlie__**');
+    lines.push(`A・Lot ${index + 1} (x${[0, 30, 55].includes(index) ? 3 : 2})`);
+  }
+  lines.push('Note after');
+  return lines.join('\n');
+}
 const png = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]);
 const upload: UploadedAttachment = { id: '800000000000000042', filename: 'same-name.png', size: png.length, contentType: 'image/png', url: 'https://cdn.discordapp.com/ephemeral-attachments/1/2/image.png?hm=synthetic' };
 const buttons = (message: WireMessage) => allComponents(message).filter(c => c.type === 2);
@@ -20,7 +30,7 @@ const galleryFiles = (message: WireMessage) => galleries(message).flatMap(galler
 })));
 const bodyText = (message: WireMessage) => message.flags & 32768 ? allComponents(message).find(c => c.id === 3)?.content : message.embeds[0]?.description;
 
-describe('V2 todolists: signed ingress, multipart REST, PostgreSQL, legacy coexistence', () => {
+describe('V2 todolists: signed ingress, multipart REST, PostgreSQL, legacy retirement', () => {
   let database: TestDatabase, lockDatabase: DatabaseHandle;
   let discord: Awaited<ReturnType<typeof discordMessageServer>>, messaging: DiscordRestMessaging, options: CompositionOptions;
   const keys = createTestKeys(), replies = new InMemoryInteractionReplies();
@@ -63,7 +73,7 @@ describe('V2 todolists: signed ingress, multipart REST, PostgreSQL, legacy coexi
     const ids = [...discord.messages.keys()].filter(id => !existing.has(id)); expect(ids.length).toBeGreaterThan(0); return ids;
   }
   const click = (app: App, id: string, customId: string) => post(app, { type: 3, message: { id, channel_id: CHANNEL }, data: { custom_id: customId, component_type: 2 } });
-  // TEMPORARY V1: replace these fixtures' successful clicks with retirement replies at removal.
+  // Reproduce pre-migration embeds without restoring a production V1 publisher.
   async function legacy(text: string) {
     const create = legacyFixture(messaging), prepared = create.prepare(text, { title: '📋 Todolist', footer: (p, n) => `📋 ${p}/${n}` });
     if (!prepared.ok) throw new Error('Legacy prepare failed');
@@ -104,33 +114,35 @@ describe('V2 todolists: signed ingress, multipart REST, PostgreSQL, legacy coexi
     expect(bodyText(discord.messages.get(id!)!)).toContain('✅・~~a~~');
   });
 
-  it('TEMPORARY V1: coexists with 25-button embeds and preserves their historical text budget', async () => {
+  it('rejects retired 25-button embeds without changing their history, alongside working V2 images', async () => {
     const base = numbered(25) + '\n'; const [old] = await legacy(base + 'n'.repeat(3950 - base.length));
     const frozen = structuredClone(discord.messages.get(old!)!); const [fresh] = await publish(numbered(25));
     expect(discord.messages.get(old!)).toEqual(frozen);
+    replies.replies.length = 0;
     const app = replica(); for (let index = 0; index < 20; index++) expect(await click(app, old!, `td:1:i${index}`)).toEqual({ type: 6 });
     expect(await click(app, fresh!, 'td:1:i0')).toEqual({ type: 6 }); await app.close();
-    expect(discord.messages.get(old!)!.flags).toBe(0); expect(bodyText(discord.messages.get(old!)!)!.length).toBe(4035);
+    expect(discord.messages.get(old!)).toEqual(frozen);
+    expect(replies.contents).toEqual(Array(20).fill(testI18n.translator('en').t('todolist.errors.retired')));
     expect(discord.messages.get(fresh!)!.flags).toBe(32768); expect(galleries(discord.messages.get(fresh!)!)).toHaveLength(2);
   });
 
 
-  it('TEMPORARY V1: finishes old 70-task groups in page order 3/1/2 alongside new V2 messages', async () => {
+  it('keeps retired 70-task groups intact while new V2 lists still complete', async () => {
     const ids = await legacy(numbered(70));
     expect(ids.map(id => buttons(discord.messages.get(id)!).length)).toEqual([25, 25, 20]);
+    const frozen = ids.map(id => [id, structuredClone(discord.messages.get(id)!)]);
     const [fresh] = await publish('A・new list');
     for (const page of [2, 0, 1]) {
-      const id = ids[page]!;
-      const before = [...discord.messages].filter(([key]) => key !== id).map(([key, value]) => [key, structuredClone(value)]);
       const app = replica();
-      for (const button of buttons(discord.messages.get(id)!)) expect(await click(app, id, button.custom_id!)).toEqual({ type: 6 });
+      expect(await click(app, ids[page]!, 'td:1:i0')).toEqual({ type: 6 });
       await app.close();
-      expect(discord.messages.has(id)).toBe(false);
-      expect([...discord.messages]).toEqual(before);
-      expect(replies.contents.at(-1)).toContain(`${page + 1}/3`);
+      expect(replies.contents.at(-1)).toBe(testI18n.translator('en').t('todolist.errors.retired'));
+      expect(ids.map(id => [id, discord.messages.get(id)])).toEqual(frozen);
     }
-    expect(discord.messages.has(fresh!)).toBe(true);
-    expect(galleries(discord.messages.get(fresh!)!)).toHaveLength(2);
+    const app = replica();
+    expect(await click(app, fresh!, 'td:1:i0')).toEqual({ type: 6 }); await app.close();
+    expect(discord.messages.has(fresh!)).toBe(false);
+    expect([...discord.messages]).toEqual(frozen);
   });
 
   it('keeps 70 tasks in 25/25/20 messages, completing pages in order 3/1/2 without moving images', async () => {
@@ -151,16 +163,24 @@ describe('V2 todolists: signed ingress, multipart REST, PostgreSQL, legacy coexi
     expect(bodyText(discord.messages.get(id!)!)).toBe('✅・~~Crates~~\n🇧・Other'); expect(galleries(discord.messages.get(id!)!)).toHaveLength(2);
   });
 
-  // TEMPORARY V1: retire only the legacy row; keep the V2 combined regression case.
-  it.each([['TEMPORARY V1', false], ['V2', true]] as const)('%s keeps quantities and spanning categories across 70 tasks until pages complete in order 3/1/2', async (_label, v2) => {
-    const lines: string[] = ['Note before', '__**Alpha**__'];
-    for (let index = 0; index < 70; index++) {
-      if (index === 30) lines.push('__Bravo__');
-      if (index === 55) lines.push('**__Charlie__**');
-      lines.push(`A・Lot ${index + 1} (x${[0, 30, 55].includes(index) ? 3 : 2})`);
+  it('rejects old 70-task quantities/categories on every page without any PATCH or DELETE', async () => {
+    const ids = await legacy(quantityCategoryList());
+    const before = structuredClone([...discord.messages]);
+    discord.calls.length = 0;
+    for (const page of [2, 0, 1]) {
+      const app = replica();
+      for (const index of [0, buttons(discord.messages.get(ids[page]!)!).length - 1]) {
+        expect(await click(app, ids[page]!, `td:1:i${index}`)).toEqual({ type: 6 });
+      }
+      await app.close();
     }
-    lines.push('Note after');
-    const ids = v2 ? await publish(lines.join('\n')) : await legacy(lines.join('\n'));
+    expect([...discord.messages]).toEqual(before);
+    expect(discord.calls.every(call => call.method === 'GET')).toBe(true);
+    expect(replies.contents).toEqual(Array(6).fill(testI18n.translator('en').t('todolist.errors.retired')));
+  });
+
+  it('keeps quantities and spanning categories across 70 V2 tasks until pages complete in order 3/1/2', async () => {
+    const ids = await publish(quantityCategoryList());
     expect(ids.map(id => buttons(discord.messages.get(id)!).length)).toEqual([25, 25, 20]);
     expect(bodyText(discord.messages.get(ids[1]!)!)!.startsWith('__**Alpha**__')).toBe(true);
     expect(bodyText(discord.messages.get(ids[2]!)!)!.startsWith('__Bravo__')).toBe(true);

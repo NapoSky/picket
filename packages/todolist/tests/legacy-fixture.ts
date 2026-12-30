@@ -3,7 +3,7 @@ import { ok } from '@picket/kernel';
 import { CreateTodolist, layoutPages, letterEmoji, itemCustomId, openItemIndexes, parseTodolist, type PageTexts, type PreparedTodolist, type PrepareError } from '@picket/todolist';
 import type { Result } from '@picket/kernel';
 
-/** TEMPORARY V1 fixtures: only reproduce historical messages; keep for future retirement-reply tests. */
+/** Historical V1 fixtures: reproduce old embeds to verify retirement replies preserve their content. */
 export function legacyFixture(messaging: Messaging) {
   const publisher = new CreateTodolist(messaging);
   return {

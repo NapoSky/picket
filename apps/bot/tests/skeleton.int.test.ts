@@ -349,16 +349,14 @@ describe('todolists end to end: signed HTTP -> pipeline -> Postgres lock -> Disc
   });
 
 
-  it('TEMPORARY V1: accepts an old text-only form over signed HTTP and creates a V2 message', async () => {
+  it('rejects an old text-only form over signed HTTP without publishing a message', async () => {
     const app = replica();
+    const before = structuredClone(posted());
     expect(await post(app, { type: 5, data: { custom_id: 'td:1:create', components: [
       { type: 1, components: [{ type: 4, custom_id: 'content', value: 'A・Legacy form' }] },
-    ] } })).toEqual({ type: 5, data: { flags: 64 } });
+    ] } })).toEqual({ type: 4, data: { content: testI18n.translator('en').t('errors.expired'), flags: 64, allowed_mentions: { parse: [] } } });
     await drain(app);
-    const created = posted().at(-1)!;
-    expect(created.view.panel).toBeDefined();
-    expect(created.view.embeds).toEqual([]);
-    messaging.remove(channel, created.id);
+    expect(posted()).toEqual(before);
   });
 
   it('creates a list: acknowledged at once, posted publicly, confirmed privately', async () => {

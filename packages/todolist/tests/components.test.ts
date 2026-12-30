@@ -177,15 +177,19 @@ describe('Components V2 todolists', () => {
     expect(h.messaging.list(channel)).toEqual([]);
   });
 
-  it('TEMPORARY V1: keeps old messages functional with their historical character budget', async () => {
+  it('keeps long retired V1 messages unchanged when their buttons are clicked', async () => {
     const h = setup('A・new');
     const legacy = legacyFixture(h.messaging);
     const base = numbered(25) + '\n'; const prepared = legacy.prepare(base + 'n'.repeat(3950 - base.length), texts);
     if (!prepared.ok) throw new Error('prepare failed');
     const result = await legacy.publish(channel, prepared.value); if (!result.ok) throw new Error('publish failed');
-    for (let i = 0; i < 20; i++) expect((await h.tick.execute(channel, result.value[0]!, i)).kind).toBe('updated');
+    const before = structuredClone(h.messaging.list(channel));
+    h.messaging.calls.length = 0;
+    for (let i = 0; i < 20; i++) expect((await h.tick.execute(channel, result.value[0]!, i)).kind).toBe('retired');
     const page = h.messaging.list(channel)[0]!;
-    expect(page.view.panel).toBeUndefined(); expect(page.description.length).toBe(4035);
+    expect(h.messaging.list(channel)).toEqual(before);
+    expect(h.messaging.calls.every(call => call === `fetch:${page.id}`)).toBe(true);
+    expect(page.view.panel).toBeUndefined(); expect(page.description.length).toBe(3975);
     expect(() => toRestMessage(page.view)).not.toThrow();
   });
 

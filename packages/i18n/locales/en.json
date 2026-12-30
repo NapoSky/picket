@@ -111,6 +111,7 @@
       "cannotPost": "I could not post in this channel. Check my permissions there and try again.",
       "cannotEdit": "I could not update this list. Check my permissions in this channel.",
       "unreadable": "This list can no longer be read. Delete it and create a new one.",
+      "retired": "This todolist uses a retired format. Recreate it with /todolist create. Its original content has been kept.",
       "busy": "This list is busy. Please try again.",
       "noChannel": "This channel cannot hold a todolist.",
       "invalidImage": "Choose at most one PNG, JPEG, GIF or WebP image per field.",

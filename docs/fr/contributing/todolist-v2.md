@@ -1,56 +1,60 @@
-# Déploiement des todolists V2 et retrait des anciens embeds
+# Cycle de vie V2 et retrait des anciennes todolists
 
-## Déploiement
+## Déploiement de janvier
 
-Toutes les nouvelles todolists utilisent directement Components V2, avec ou sans image. La modale existante
-propose toujours les deux images facultatives. Il n'y a pas de variable d'environnement ni d'étape d'activation.
-Le nom et les options de commande restent identiques : cette évolution de modale ne demande pas de redéployer
-les commandes Discord.
+**Ne pas fusionner ni déployer ce retrait avant le 1er janvier 2027.** La date a été communiquée dans
+[l'annonce officielle](https://discord.com/channels/1557268355386187827/1557271242040680519/1582208389809836123)
+et dans [la demande d'origine](https://discord.com/channels/1557268355386187827/1581813300600115300/1582207791752290515).
+Les membres ont été invités à terminer ou recréer leurs anciennes listes d'ici le 31 décembre 2026.
 
-Le déploiement suit la rotation habituelle. Pendant cette rotation, un ancien réplica peut brièvement refuser un
-clic sur une liste V2 publiée par un nouveau réplica ; ce risque transitoire est accepté. Une fois la rotation
-terminée, tous les réplicas comprennent les deux formats. Les anciens formulaires déjà ouverts sont également
-acceptés et créent des listes V2 sur la nouvelle version.
+Le retrait prend effet au déploiement de cette version. Il n'y a ni expiration automatique à une date donnée,
+ni variable d'environnement, ni migration de base de données. La production conserve sa compatibilité actuelle
+jusqu'à ce déploiement. Pendant la rotation, un ancien réplica peut encore traiter un clic V1 : attendre la fin
+de la rotation avant de vérifier la réponse de retrait.
 
-Après la première liste V2, une version de repli doit conserver son lecteur V2. Un retour à un binaire antérieur
-à cette évolution rendrait les nouvelles listes inutilisables. Aucun réglage ne réactive les créations V1.
+Les nouvelles listes utilisent V2 et gardent les deux images facultatives. Les noms et options de commande ne
+changent pas ; il n'est pas nécessaire de réenregistrer les commandes. Les formulaires V2 déjà ouverts restent
+valides. L'ancien formulaire texte `td:1:create` expire sans publier de message.
 
-## Fonctionnement
+## Anciens messages
 
-Les images sont récupérées depuis les uploads Discord, contrôlées puis jointes aux messages publiés. Les clics
-conservent leurs identifiants de pièces jointes ; ils ne téléchargent ni ne renvoient les images. Leur contenu
-et celui des tâches restent dans Discord, sans nouvelle table ni migration de base de données.
-Discord expose les uploads des galeries via `media.attachment_id`, souvent avec un tableau `attachments` vide
-sur le message. Le lecteur V2 récupère ces identifiants et noms de fichiers pour les conserver à chaque édition.
-Ce code reste nécessaire après le retrait de V1.
+Un clic sur un ancien embed reçoit une réponse privée traduite invitant à recréer la liste avec
+`/todolist create`. Le contenu, les compteurs, les boutons et les messages historiques restent inchangés.
+Le lecteur/éditeur `legacy-page.ts` et la constante de l'ancienne modale sont supprimés. Une détection minimale
+du format reste nécessaire pour expliquer ce retrait ; elle ne permet aucune édition ou suppression V1.
+Les messages V2 illisibles conservent leur erreur distincte.
 
-Les pages conservent 25 boutons au maximum ; 70 tâches courtes donnent 25 / 25 / 20. Les images restent sur le
-premier et le dernier message, avant les boutons, et disparaissent avec eux sans se déplacer. Une très longue
-note peut produire une suite sans boutons, liée à une page de tâches et supprimée avec elle. Le lien persiste
-dans les identifiants des boutons pour survivre aux redémarrages. Si une suppression échoue, le bouton de la
-page reste disponible pour réessayer.
+**Conserver le protocole `td:1`**, utilisé par les boutons V2, les formulaires ouverts et les liens vers les suites
+de notes. Son numéro ne désigne pas le format du message. Conserver aussi le parseur, les quantités, catégories,
+fusions de doublons, verrous PostgreSQL, contrôles d'accès et transport générique des embeds utilisés par les timers.
+Une version de repli doit toujours conserver le lecteur V2 et la rétention des pièces jointes de galerie.
 
-## Retrait prévu de V1
+## Images et suites de notes V2
 
-La date butoir proposée est le **1er janvier 2027**, à confirmer et annoncer avant le retrait. Le retrait sera une
-modification explicite ultérieure ; ce code ne désactive pas silencieusement les anciens messages à une date
-fixe. Les anciens boutons devront alors indiquer qu'il faut recréer la liste, avec une réponse traduite ; les
-messages resteront visibles.
+Les pages gardent 25 boutons au maximum ; 70 tâches courtes donnent 25 / 25 / 20. Les images restent sur le premier
+et le dernier message, au-dessus des contrôles, puis disparaissent avec eux sans se déplacer.
 
-Le code temporaire porte des commentaires `TEMPORARY V1`. La lecture et l'édition des anciens
-embeds sont regroupées dans `packages/todolist/src/application/legacy-page.ts`. Les appels de compatibilité
-dans `tick-todolist-item.ts` sont également repérés. La construction de messages historiques est réservée
-à `packages/todolist/tests/legacy-fixture.ts`, pour les tests ; les créations en production utilisent toujours V2.
+Discord expose souvent les fichiers des galeries via `media.attachment_id`, avec un tableau `attachments` vide.
+Le lecteur V2 récupère ces identifiants et noms de fichiers pour les conserver à chaque édition, sans télécharger
+ni renvoyer les images. Ce mécanisme reste nécessaire après le retrait V1.
 
-**Conservez le protocole de boutons `td:1`**, utilisé aussi par V2 : son numéro ne désigne pas le format du message.
-Conservez aussi le parseur, les quantités, catégories, verrous, pièces jointes, suites de notes et contrôles
-d'accès. Le transport des embeds sert également aux timers et aux autres fonctionnalités ; il ne fait pas partie
-du code V1 à supprimer.
+Les très longues notes peuvent produire une suite sans boutons, liée à une page de tâches par les identifiants
+de ses boutons. Les contrôles restent désactivés pendant l'installation des liens. La complétion supprime les
+suites avant leur propriétaire ; une erreur permet de réessayer et une suite déjà supprimée est tolérée.
+Ces liens survivent aux redémarrages. Le texte et les images restent dans Discord ; seuls les métadonnées et
+journaux déjà prévus sont conservés en base.
 
-Le [plan technique anglais](../../contributing/todolist-v2) détaille les fichiers et les tests à conserver.
-Tous les cas de compatibilité portent `TEMPORARY V1` dans leur nom de test ou de groupe ; les parcours V2
-utilisent leur propre identifiant de modale. Le plan anglais contient l'inventaire précis des cas à remplacer,
-y compris les listes historiques de 25 et 70 tâches et les anciens formulaires ouverts.
-Lors du retrait, remplacez les attentes propres aux anciens embeds par la réponse d'expiration ; gardez les tests
-V2 et les contrôles partagés. Avant déploiement, vérifiez également le rendu et les fichiers sur Discord desktop
-et mobile : les tests HTTP simulés ne prouvent pas ce rendu.
+## Tests à conserver
+
+Les cas partagés de verrous, concurrence, quantités, erreurs, boutons obsolètes et complétion utilisent désormais
+V2. Les fixtures V1 de 1, 25 et 70 tâches, avec texte long ou quantités/catégories, vérifient le refus sans mutation.
+Les sept langues disposent de la réponse de retrait. Les anciens formulaires expirent sans publication.
+
+Conserver tous les tests V2 : images, 25/70 tâches, catégories, quantités, concurrence, 4 000 caractères, suites de
+notes, reprise après redémarrage, nettoyage après échec, permissions et audit. Les tests de galeries, dont
+`read-panel.test.ts`, restent indispensables. La construction historique dans `legacy-fixture.ts` sert uniquement
+à vérifier le refus des anciens messages.
+
+Le [plan technique anglais](../../contributing/todolist-v2) donne l'inventaire des tests. Avant fusion en janvier,
+vérifier l'annonce, les CI et le périmètre du diff. Après déploiement, vérifier qu'un ancien message reste intact
+avec sa réponse de retrait et qu'une liste V2 illustrée continue de progresser et de se terminer normalement.
